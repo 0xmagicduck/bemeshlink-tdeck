@@ -253,15 +253,18 @@ static void health_done(const net::Response& r, void* ctx) {
   if ((uint32_t)(uintptr_t)ctx != generation()) return;   // page changed meanwhile
   char d[96];
   long age;
-  if (r.status == 200 && r.body.find("\"ok\"") != std::string::npos) {
-    if (find_int(r.body, "\"analysis_age_seconds\"", age)) {
+  // /healthz: 200 {"status":"ok",...} or 503 {"status":"stale",...} when the analysis is late (api.py).
+  bool ok = r.status == 200 && r.body.find("\"ok\"") != std::string::npos;
+  bool stale = r.status == 503 && r.body.find("\"stale\"") != std::string::npos;
+  if (ok || stale) {
+    if (find_int(r.body, "\"analysis_age_seconds\"", age) && age >= 0) {
       char a[24];
       setlogic::fmt_duration(a, sizeof a, (uint32_t)age);
       snprintf(d, sizeof d, "Dernière analyse il y a %s.", a);
     } else {
       snprintf(d, sizeof d, "Le serveur répond.");
     }
-    status_set(a_status, ui::color::ok, "Serveur joignable", d);
+    status_set(a_status, ok ? ui::color::ok : ui::color::warn, ok ? "Serveur joignable" : "Analyse en retard", d);
   } else if (r.status <= 0) {
     status_set(a_status, ui::color::danger, "Serveur injoignable",
                net::state() == net::State::Online ? "Pas de réponse. Vérifiez l’adresse." : "Le Wi-Fi n’est pas connecté.");

@@ -69,22 +69,35 @@ bool fs_usage(uint32_t& used, uint32_t& total) {
   return total > 0;
 }
 
+static void insert_sorted(FileInfo* out, int& n, int max, const FileInfo& fi) {
+  int i;
+  if (n < max) i = n++;
+  else if (max > 0 && fi.size > out[max - 1].size) i = max - 1;
+  else return;
+  while (i > 0 && out[i - 1].size < fi.size) { out[i] = out[i - 1]; i--; }
+  out[i] = fi;
+}
+
 int fs_files(FileInfo* out, int max) {
   int n = 0;
+  uint32_t blobs = 0;
   File root = SPIFFS.open("/");
   if (!root) return 0;
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+  // Opening a SPIFFS file scans the whole lookup table, and MeshCore keeps one /bl/ advert blob per
+  // contact (hundreds): list names only and open just the few other files, so the loop never stalls.
+  for (String path = root.getNextFileName(); path.length(); path = root.getNextFileName()) {
+    if (path.startsWith("/bl/")) { blobs++; continue; }
+    File f = SPIFFS.open(path);
+    if (!f) continue;
     FileInfo fi;
-    snprintf(fi.name, sizeof fi.name, "%s", f.path());
+    snprintf(fi.name, sizeof fi.name, "%s", path.c_str());
     fi.size = f.size();
     f.close();
-    // keep the list sorted by size, largest first
-    int i;
-    if (n < max) i = n++;
-    else if (max > 0 && fi.size > out[max - 1].size) i = max - 1;
-    else continue;
-    while (i > 0 && out[i - 1].size < fi.size) { out[i] = out[i - 1]; i--; }
-    out[i] = fi;
+    insert_sorted(out, n, max, fi);
+  }
+  if (blobs) {
+    FileInfo fi = {"/bl/", blobs * 256};   // estimate: each blob (<= 255 bytes) fills one SPIFFS page
+    insert_sorted(out, n, max, fi);
   }
   return n;
 }

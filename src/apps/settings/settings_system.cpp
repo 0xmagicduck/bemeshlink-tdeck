@@ -242,7 +242,9 @@ static void about_tick() {
 static void server_done(const net::Response& r, void* ctx) {
   if ((uint32_t)(uintptr_t)ctx != generation()) return;
   bool ok = r.status == 200 && r.body.find("\"ok\"") != std::string::npos;
-  row_value(a_server, ok ? "En ligne" : r.status <= 0 ? "Injoignable" : "Erreur", ok ? ui::color::ok : ui::color::warn);
+  bool stale = r.status == 503 && r.body.find("\"stale\"") != std::string::npos;   // analysis late (api.py)
+  row_value(a_server, ok ? "En ligne" : stale ? "Analyse en retard" : r.status <= 0 ? "Injoignable" : "Erreur",
+            ok ? ui::color::ok : ui::color::warn);
 }
 
 void build_about() {

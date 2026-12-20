@@ -29,7 +29,7 @@ uint32_t psram_total() { return 8 * 1024 * 1024; }
 bool fs_usage(uint32_t& used, uint32_t& total) { used = 1258291; total = 3565158; return true; }
 int fs_files(FileInfo* out, int max) {
   static const FileInfo f[] = {{"/contacts3", 612000}, {"/msgs/ch0", 402112}, {"/msgs/dm", 151880},
-                               {"/channels2", 2720}, {"/prefs.json", 1210}, {"/identity/_main.id", 96}};
+                               {"/bl/", 87 * 256}, {"/channels2", 2720}, {"/prefs.json", 1210}, {"/identity/_main.id", 96}};
   int n = 0;
   for (auto& x : f) if (n < max) out[n++] = x;
   return n;

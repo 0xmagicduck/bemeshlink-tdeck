@@ -88,6 +88,7 @@ int main() {
   assert(!strcmp(hdop_quality(0.9f), "excellente") && !strcmp(hdop_quality(1.5f), "bonne"));
   assert(!strcmp(hdop_quality(3.f), "moyenne") && !strcmp(hdop_quality(9.f), "faible"));
   assert(!strcmp(file_label("/identity/_main.id"), "Identité du nœud"));
+  assert(!strcmp(file_label("/bl/"), "Annonces reçues"));
   assert(!strcmp(file_label("/contacts3"), "Contacts") && !strcmp(file_label("/msgs/dm"), "/msgs/dm"));
 
   uint8_t key[32];
