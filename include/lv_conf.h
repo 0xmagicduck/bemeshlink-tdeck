@@ -46,7 +46,7 @@
 #define LV_USE_TILEVIEW 0
 #define LV_USE_WIN 0
 #define LV_USE_SPAN 1
-#define LV_USE_IMGFONT 0
+#define LV_USE_IMGFONT 1   // image glyphs: the colour emoji font (src/ui/emoji_font.cpp)
 #define LV_USE_THEME_DEFAULT 1
 #define LV_THEME_DEFAULT_DARK 1
 #define LV_USE_THEME_SIMPLE 0

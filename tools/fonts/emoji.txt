@@ -1,6 +1,5 @@
-# Emoji baked into the firmware fonts (monochrome Noto Emoji) and offered by ui::emoji_picker.
-# One category per "## Name" line (the picker tab label), emoji separated by spaces.
-# Single code points only: VS16, ZWJ and skin tones render as nothing, sequences fall apart.
+# Emoji offered by ui::emoji_picker. The firmware draws every emoji (tools/fonts/build_emoji.py); this
+# is only the picker's selection. One category per "## Name" line (the tab label), emoji separated by spaces.
 ## Visages
 😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😚 😋 😛 😜 🤪 😝 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 🥹 😦 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 💀 💩 🤡 👻 👽 🤖 🙈 🙉 🙊
 ## Gestes
@@ -17,3 +16,5 @@
 🚗 🚙 🚌 🚑 🚒 🚓 🚲 🛴 🏍 🚂 🚆 🚇 🚊 ✈ 🚁 🚀 ⛵ ⚓ ⛽ 🚦 🚧 🏠 🏡 🏢 🏥 🏫 ⛪ 🏰 ⛰ 🏔 🏕 🏖 🗺 🧳 🏁 🚩
 ## Signes
 ✅ ☑ ✔ ❌ ❎ ➕ ➖ ❓ ❗ ⚠ 🚫 ⛔ 🆘 🆗 🆕 🆒 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟥 🟨 🟩 🟦 ⬛ ⬜ ▶ ⏸ ⏹ 🔁 🔄 🔔 🔕 📢 🔊 🔇 ♻ 🏳 ⬆ ⬇ ⬅ ➡ ↩ ℹ ♥
+## Drapeaux
+🇧🇪 🇫🇷 🇳🇱 🇱🇺 🇩🇪 🇬🇧 🇪🇺 🇪🇸 🇮🇹 🇵🇹 🇨🇭 🇦🇹 🇵🇱 🇮🇪 🇺🇸 🇨🇦 🇺🇦 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️ 🏁 🚩 🏳️

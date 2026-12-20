@@ -2,9 +2,9 @@
 # Regenerates the LVGL fonts in src/ui/fonts/ from pinned upstream sources (all SIL OFL 1.1):
 #   Archivo (variable, wght 100-900, wdth 62-125)  google/fonts ofl/archivo
 #   B612 Mono                                      google/fonts ofl/b612mono
-#   Noto Emoji (monochrome, variable wght)         google/fonts ofl/notoemoji
+#   Noto Color Emoji (CBDT bitmaps)                googlefonts/noto-emoji 2D/fonts, via build_emoji.py
 #   FontAwesome 5 subset shipped with LVGL         LV_SYMBOL_* glyphs + ui::icon extras
-# Needs: curl, uvx (fonttools), npx (lv_font_conv). Output is committed; run this only to change fonts.
+# Needs: curl, uvx (fonttools, Pillow, uharfbuzz), npx (lv_font_conv). Output is committed; run this only to change fonts.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -19,7 +19,10 @@ fetch() {   # url file sha256
 }
 fetch "$GF/archivo/Archivo%5Bwdth,wght%5D.ttf" Archivo.ttf 0e094a7d3c7c4c25cf1310c4b30014f1dae9332220b1c2c88f4fa996f0b05053
 fetch "$GF/b612mono/B612Mono-Regular.ttf" B612Mono-Regular.ttf b98cb96cc8a6206dae08c063d60902df7e6d40f86139ebdb97256704253c9c69
-fetch "$GF/notoemoji/NotoEmoji%5Bwght%5D.ttf" NotoEmoji.ttf de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551
+fetch https://github.com/googlefonts/noto-emoji/raw/3f09871afd5de7289104b2feb6192f5c196af32a/2D/fonts/NotoColorEmoji.ttf \
+  NotoColorEmoji.ttf 15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44
+fetch https://unicode.org/Public/18.0.0/emoji/emoji-test.txt emoji-test.txt \
+  8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a
 
 LVGL="${LVGL_DIR:-}"
 for c in "$ROOT/.pio/libdeps/tdeck_plus/lvgl" "$HOME/Work/bemeshlink-tdeck/.pio/libdeps/tdeck_plus/lvgl"; do
@@ -40,7 +43,6 @@ inst Archivo.ttf archivo-500.ttf wght=500 wdth=100
 inst Archivo.ttf archivo-650.ttf wght=650 wdth=100
 inst Archivo.ttf archivo-700.ttf wght=700 wdth=100
 inst Archivo.ttf archivo-clock.ttf wght=600 wdth=88
-inst NotoEmoji.ttf emoji-500.ttf wght=500
 
 # Text: Basic Latin, Latin-1, Latin Extended-A, dashes/quotes/bullets/ellipsis, per mille, guillemets,
 # euro, arrows, minus, approx, <= >=. French narrow no-break space U+202F borrows the thin space.
@@ -49,20 +51,6 @@ TEXT="0x20-0x7E,0xA0-0x17F,0x2009,0x2010-0x2027,0x2030,0x2039-0x203A,0x20AC,0x21
 SYMS="61441,61448,61451,61452,61453,61457,61459,61461,61465,61468,61473,61478,61479,61480,61502,61507,61512,61515,61516,61517,61521,61522,61523,61524,61543,61544,61550,61552,61553,61556,61559,61560,61561,61563,61587,61589,61636,61637,61639,61641,61664,61671,61674,61683,61724,61732,61787,61931,62016,62017,62018,62019,62020,62087,62099,62212,62189,62810,63426,63650"
 # ... plus the ui::icon extras (FontAwesome 5 code points, see src/ui/ui.h).
 ICONS="0xF007,0xF0C0,0xF075,0xF086,0xF1D8,0xF7C0,0xF519,0xF3C5,0xF4D7,0xF14E,0xF023,0xF09C,0xF186,0xF185,0xF012,0xF292,0xF1FA,0xF0F3,0xF005,0xF084,0xF2F1,0xF1DE,0xF542,0xF029,0xF002,0xF118,0xF1B9,0xF554,0xF05A,0xF059,0xF017,0xF1DA,0xF0C2,0xF004,0xF3E5,0xF141,0xF142,0xF2DB,0xF0AC,0xF0C1,0xF0E7,0xF2C9,0xF7BF,0xF09E,0xF3ED,0xF234,0xF05E,0xF058,0xF057,0xF05B,0xF124,0xF024,0xF201,0xF01C"
-
-# Emoji: every code point listed in emoji.txt, plus zero-width VS16/VS15/ZWJ/skin tones so sequences
-# sent by phones do not show placeholder boxes.
-EMOJI=$(python3 - "$HERE/emoji.txt" <<'PY'
-import sys
-cps = []
-for line in open(sys.argv[1], encoding="utf-8"):
-    if line.startswith("#") or not line.strip():
-        continue
-    cps += [hex(ord(e)) for e in line.split()]
-print(",".join(cps))
-PY
-)
-ZW="0x200D,0xFE0F,0x200D=>0xFE0E,0x200D=>0x1F3FB,0x200D=>0x1F3FC,0x200D=>0x1F3FD,0x200D=>0x1F3FE,0x200D=>0x1F3FF"
 
 COMMON=(--bpp 4 --format lvgl --no-compress --force-fast-kern-format --lv-include lvgl.h)
 # C++ (so the simulator, which compiles src/ui/**/*.cpp, picks them up). `const` at namespace scope
@@ -80,8 +68,10 @@ text() {   # name size ttf fallback
   emit "$1" "$2" "$4" --font "$CACHE/$3" -r "$TEXT" --font "$FA" -r "$SYMS,$ICONS"
 }
 
-emit bml_emoji_14 14 - --font "$CACHE/emoji-500.ttf" -r "$EMOJI,$ZW"
-emit bml_emoji_20 20 - --font "$CACHE/emoji-500.ttf" -r "$EMOJI,$ZW"
+# Colour emoji (bml_emoji_14 = 16 px images, bml_emoji_20 = 20 px), the text fonts' fallback: images and
+# sequence table here, the fonts themselves in src/ui/emoji_font.cpp.
+uvx --from fonttools --with pillow --with uharfbuzz python "$HERE/build_emoji.py" \
+  "$CACHE/NotoColorEmoji.ttf" "$CACHE/emoji-test.txt" "$OUT"
 text bml_archivo_12 12 archivo-500.ttf bml_emoji_14
 text bml_archivo_12b 12 archivo-700.ttf bml_emoji_14
 text bml_archivo_14 14 archivo-500.ttf bml_emoji_14

@@ -26,5 +26,7 @@ VERSION=$(cat "$ROOT/VERSION")
 g++ -std=gnu++17 -O1 -g -Wall -Wno-unused-function -Wno-missing-field-initializers \
   -I"$ROOT/include" -I"$ROOT/src" -I"$LVGL" -DLV_CONF_INCLUDE_SIMPLE -DBML_SIM=1 \
   -DBML_VERSION="\"$VERSION\"" -DBML_GIT_REV="\"sim\"" -DSIM_DIR="\"$ROOT/sim\"" \
+  -DBML_FONT_DIR="\"$ROOT/src/ui/fonts\"" \
+  -Wl,--wrap=lv_label_set_text -Wl,--wrap=lv_label_set_text_fmt -Wl,--wrap=lv_span_set_text \
   $SRCS "$ROOT/sim/main_sim.cpp" "$LIB" -lm -o "$ROOT/sim/build/bml-sim"
 echo "$ROOT/sim/build/bml-sim"
