@@ -686,7 +686,10 @@ static void build_detail() {
   }
 
   if (ok && f.hops) {
-    snprintf(b, sizeof b, "Chemin · empreintes de %u octet%s", f.hash_size, f.hash_size > 1 ? "s" : "");
+    // A trace's path holds the SNR each relay measured (int8, x4), not hashes (Mesh.cpp).
+    bool trace = f.type == radio::PT_TRACE;
+    if (trace) snprintf(b, sizeof b, "SNR mesuré à chaque saut");
+    else snprintf(b, sizeof b, "Chemin · empreintes de %u octet%s", f.hash_size, f.hash_size > 1 ? "s" : "");
     ui::section(col, b);
     lv_obj_t* pc = box(col, true);
     lv_obj_set_flex_flow(pc, LV_FLEX_FLOW_COLUMN);
@@ -696,6 +699,12 @@ static void build_detail() {
       lv_obj_t* hr = hstack(pc, 8);
       snprintf(b, sizeof b, "%d", i + 1);
       lv_obj_set_width(text(hr, b, ui::font_small, ui::color::text_faint), 12);
+      if (trace) {
+        float s = (int8_t)hsh[0] / 4.0f;
+        snprintf(b, sizeof b, "%s dB", dec(x, sizeof x, s, 2));
+        text(hr, b, ui::font_body, snr_color(s));
+        continue;
+      }
       hex(x, sizeof x, hsh, f.hash_size);
       lv_obj_t* hl = text(hr, x, ui::font_mono, ui::color::text_dim);
       lv_obj_set_width(hl, 8 * 2 * f.hash_size + 4);
@@ -1214,7 +1223,9 @@ static void boot() {
 }
 
 static void bg_loop() {
-  radio::demo_tick();
+  radio::demo_tick();   // before sampling: the simulator seeds its history with past clock values
+  // Sample tx airtime every pass so sends land in the minute they happened, even with no rx.
+  if (g_st) g_st->hist.tx_total(radio::clock_ms(), radio::tx_airtime_total_ms());
   lt_tick();
 }
 
