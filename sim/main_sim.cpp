@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
   lv_indev_t* tp = lv_indev_create(); lv_indev_set_type(tp, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(tp, touch_read);
   net::begin();
   ui::begin();
-  run_ms(500);
+  run_ms(1500);  // past the boot splash (fades out by 1350 ms)
 
   std::string script = argc > 1 ? argv[1] : "";
   if (script.empty()) {   // default: launcher + every app's first screen

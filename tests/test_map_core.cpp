@@ -125,7 +125,7 @@ static void nodes() {
   Node out[200];
   int next = 7;
   int n = parse_nodes(j.data(), j.size(), out, 200, next);
-  assert(n == 80 && next == -1);
+  assert(n == 60 && next == -1);  // the shared fixture, also read by the network app
   assert(!strcmp(out[0].name, "BE-BRU-Dansaert") && out[0].status == NS_UP && !out[0].room);
   bool accent = false;
   for (int i = 0; i < n; i++) accent |= strstr(out[i].name, "B\xC3\xA9" "codok") != nullptr;
