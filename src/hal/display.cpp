@@ -90,6 +90,20 @@ void display_begin() {
   cmd(0x11); delay(120);         // sleep out
   const uint8_t colmod = 0x55;   // 16 bit/pixel
   cmd(0x3A, &colmod, 1);
+  // Voltages and gamma from LVGL's ST7789 driver (the TFT_eSPI values LilyGo's examples use),
+  // rather than whatever the panel's reset defaults happen to be.
+  static const uint8_t gctrl = 0x44, vcoms = 0x24, vrhs = 0x13, gamma_curve = 0x01;
+  static const uint8_t pwctrl1[] = {0xA4, 0xA1}, ramctrl[] = {0x00, 0xC0};
+  static const uint8_t pvgam[] = {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x32, 0x44, 0x42, 0x06, 0x0E, 0x12, 0x14, 0x17};
+  static const uint8_t nvgam[] = {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x31, 0x54, 0x47, 0x0E, 0x1C, 0x17, 0x1B, 0x1E};
+  cmd(0xB7, &gctrl, 1);
+  cmd(0xBB, &vcoms, 1);
+  cmd(0xC3, &vrhs, 1);
+  cmd(0xD0, pwctrl1, 2);
+  cmd(0xB0, ramctrl, 2);
+  cmd(0xE0, pvgam, sizeof pvgam);
+  cmd(0xE1, nvgam, sizeof nvgam);
+  cmd(0x26, &gamma_curve, 1);
   const uint8_t madctl = 0x60;   // MX|MV: landscape, connector on the left as on the T-Deck
   cmd(0x36, &madctl, 1);
   cmd(0x21);                     // inversion on (IPS panel)
