@@ -123,8 +123,9 @@ void build_settings(lv_obj_t* root) {
 
   ui::section(col, "NOTIFICATIONS");
   lv_obj_t* first = choice_row(col, "Tous les messages", nullptr, g_conv->notify == msgstore::NOTIFY_ALL, notify_cb, (void*)(intptr_t)msgstore::NOTIFY_ALL);
-  choice_row(col, channel ? "Mentions uniquement" : "Messages directs uniquement", nullptr,
-             g_conv->notify == msgstore::NOTIFY_MENTIONS, notify_cb, (void*)(intptr_t)msgstore::NOTIFY_MENTIONS);
+  if (channel)   // in a direct conversation every message is addressed to us: same as "all"
+    choice_row(col, "Mentions uniquement", nullptr, g_conv->notify == msgstore::NOTIFY_MENTIONS, notify_cb,
+               (void*)(intptr_t)msgstore::NOTIFY_MENTIONS);
   choice_row(col, "Muet", "Ni alerte ni pastille, les messages restent ici", g_conv->notify == msgstore::NOTIFY_MUTE,
              notify_cb, (void*)(intptr_t)msgstore::NOTIFY_MUTE);
 

@@ -106,11 +106,26 @@ int main() {
   for (int i = 0; i < MAX_CONVS + 5; i++) {
     uint8_t k2[32] = {0}; k2[0] = 0xEE; k2[1] = (uint8_t)i;
     Conv* x = add_dm(k2, "x");
+    assert(!x || find_dm(k2) == x);   // an evicted last slot must stay inside the index
     if (x) x->last = 2000000000 + i;
   }
   int live = 0;
   for (int i = 0; i < count(); i++) if (at(i)) live++;
   assert(live == MAX_CONVS && find_channel("#belgium"));
+
+  // a corrupt record (name_len past the 31-byte name) stops the load instead of overflowing
+  {
+    Conv* bad = add_channel("#corrupt");
+    add_message(bad, 0, 2100000000, 1, 0, "Tom", "avant");
+    int before = load(bad, m, KEEP);
+    assert(before == 1);
+    char p[24]; path_of(bad, p, sizeof p);
+    uint8_t rec[16 + 255] = {1, 0, 0xFF, 0};
+    rec[12] = 200; rec[13] = 10;   // name_len, text_len
+    g_fs[p].append((const char*)rec, sizeof rec);
+    n = load(bad, m, KEEP);
+    assert(n == before);
+  }
 
   // preview of a reply reads as its body; newlines flattened
   char pv[64];

@@ -97,7 +97,9 @@ static Conv* new_slot() {
   for (int i = 0; i < g_n; i++)
     if (g_conv[i].kind == DM && (victim < 0 || g_conv[i].last < g_conv[victim].last)) victim = i;
   if (victim < 0) return nullptr;
-  remove(&g_conv[victim]);
+  forget_history(&g_conv[victim]);
+  memset(&g_conv[victim], 0, sizeof(Conv));   // not remove(): it would shrink g_n past a last-slot victim
+  dirty();
   return &g_conv[victim];
 }
 
@@ -305,7 +307,7 @@ int load(Conv* c, Msg* out, int cap) {
     RecHead h;
     memcpy(&h, buf + o, sizeof h);
     uint32_t body = o + sizeof h;
-    if (body + h.name_len + h.text_len > len) break;   // torn tail: keep what is whole
+    if (h.name_len > 31 || body + h.name_len + h.text_len > len) break;   // corrupt or torn tail: keep what is whole
     char name[32], text[256];
     memcpy(name, buf + body, h.name_len); name[h.name_len] = 0;
     memcpy(text, buf + body + h.name_len, h.text_len); text[h.text_len] = 0;

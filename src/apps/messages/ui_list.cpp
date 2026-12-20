@@ -210,8 +210,10 @@ static void join_key_cb(lv_event_t*) {
     ui::focus(g_f2);
     return;
   }
-  char nm[32];
-  snprintf(nm, sizeof nm, "%s", name);
+  char nm[32];   // MeshCore keeps 31 bytes: cut on a character boundary
+  size_t nl = msg::utf8_fit(name, sizeof nm - 1);
+  memcpy(nm, name, nl);
+  nm[nl] = 0;
   if (open_channel_named(nm)) { ui::toast("Ce canal existe déjà", ui::Toast::Warn); return; }
   if (!mesh_api::channel_add(nm, b64)) { ui::toast("Plus de place pour un canal", ui::Toast::Error); return; }
   ui::toast("Canal rejoint", ui::Toast::Ok);
@@ -239,8 +241,10 @@ int g_share_slot = -1;
 static void create_cb(lv_event_t*) {
   const char* name = lv_textarea_get_text(g_f1);
   if (!*name) { ui::toast("Donnez un nom au canal", ui::Toast::Warn); return; }
-  char nm[32];
-  snprintf(nm, sizeof nm, "%s", name);
+  char nm[32];   // MeshCore keeps 31 bytes: cut on a character boundary
+  size_t nl = msg::utf8_fit(name, sizeof nm - 1);
+  memcpy(nm, name, nl);
+  nm[nl] = 0;
   if (nm[0] == '#') { ui::toast("Un nom en # désigne un canal public", ui::Toast::Warn); return; }
   mesh_api::Channel ch;
   for (int i = 0; mesh_api::channel_at(i, ch); i++)
@@ -277,13 +281,29 @@ static void contact_cb(lv_event_t* e) {
   open_chat(msgstore::add_dm(ct.pub_key, ct.name));
 }
 
+// The node keeps up to 350 contacts; a row each would exhaust internal RAM (LVGL objects).
+static constexpr int MAX_CONTACT_ROWS = 40;
+
 void build_contacts(lv_obj_t* root) {
   ui::header(root, "Message direct");
   lv_obj_t* col = screen_column(root);
   lv_obj_t* first = nullptr;
   mesh_api::Contact ct;
-  for (int i = 0; mesh_api::contact_at(i, ct); i++) {
+  struct Top { int idx; uint32_t heard; } top[MAX_CONTACT_ROWS];
+  int nt = 0, total = 0;
+  for (int i = 0; mesh_api::contact_at(i, ct); i++) {   // most recently heard first
     if (ct.type != mesh_api::TYPE_CHAT) continue;
+    total++;
+    int pos;
+    if (nt < MAX_CONTACT_ROWS) pos = nt++;
+    else if (ct.last_heard > top[nt - 1].heard) pos = nt - 1;
+    else continue;
+    while (pos > 0 && top[pos - 1].heard < ct.last_heard) { top[pos] = top[pos - 1]; pos--; }
+    top[pos] = {i, ct.last_heard};
+  }
+  for (int k = 0; k < nt; k++) {
+    int i = top[k].idx;
+    if (!mesh_api::contact_at(i, ct)) continue;
     char detail[40];
     if (ct.path_len < 0) snprintf(detail, sizeof detail, "Chemin inconnu");
     else if (ct.path_len == 0) snprintf(detail, sizeof detail, "À portée directe");
@@ -293,6 +313,7 @@ void build_contacts(lv_obj_t* root) {
     lv_obj_move_to_index(av, 0);
     if (!first) first = r;
   }
+  if (total > nt) hint(col, "Seuls les 40 contacts entendus le plus récemment sont affichés.");
   if (!first) {
     ui::empty_state(col, LV_SYMBOL_ENVELOPE, "Aucun contact",
                     "Les contacts apparaissent quand leurs annonces sont reçues. Patientez ou envoyez la vôtre.");

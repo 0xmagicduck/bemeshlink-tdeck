@@ -39,7 +39,7 @@ struct Conv {
 constexpr uint8_t F_OUT = 0x01, F_MENTION = 0x08;
 enum State : uint8_t { ST_NONE = 0, ST_SENDING = 1, ST_DELIVERED = 2, ST_FAILED = 3 };
 inline uint8_t state_of(uint8_t flags) { return (flags >> 1) & 3; }
-inline uint8_t with_state(uint8_t flags, uint8_t st) { return (uint8_t)((flags & ~0x06) | (st << 1)); }
+inline uint8_t with_state(uint8_t flags, uint8_t st) { return (uint8_t)((flags & ~0x06) | ((st & 3) << 1)); }
 
 struct React { char emoji[28]; uint8_t count; uint8_t mine; };
 struct Msg {

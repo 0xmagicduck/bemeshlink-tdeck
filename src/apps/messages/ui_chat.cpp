@@ -11,6 +11,7 @@ namespace msgapp {
 static constexpr int CAP = msgstore::KEEP + 20;
 static constexpr int PAGE = 20;          // bubbles rendered at a time (LVGL objects live in internal RAM)
 static constexpr int BUBBLE_W = 232;
+static constexpr int MAX_RENDERED = 3 * PAGE;   // bubbles kept while a busy chat stays open
 
 static Msg* g_msgs;                      // oldest first, malloc'd (PSRAM)
 static int g_n;
@@ -706,8 +707,25 @@ void build_chat(lv_obj_t* root) {
   ui::focus(g_ta);
 }
 
+// Deletes the oldest rendered bubble, and its day separator once nothing of that day is left.
+static void drop_oldest() {
+  int32_t start = g_more ? lv_obj_get_index(g_more) + 1 : 1;   // after the spacer and "more"
+  int32_t i = start;
+  lv_obj_t* c;
+  while ((c = lv_obj_get_child(g_scroll, i)) && !lv_obj_get_user_data(c)) i++;
+  if (!c) return;
+  lv_obj_delete(c);
+  g_from++;
+  lv_obj_t* next = lv_obj_get_child(g_scroll, i);
+  if (i > start && (!next || !lv_obj_get_user_data(next))) lv_obj_delete(lv_obj_get_child(g_scroll, i - 1));
+  if (!g_more) make_more();
+}
+
 void chat_add(const Msg& m) {
   if (!g_msgs || !g_scroll) return;
+  // LVGL objects live in internal RAM: a chat left open on a busy channel must not grow forever.
+  // Runs before the CAP shift below so the dropped message is never still on screen.
+  if (g_n - g_from >= MAX_RENDERED) drop_oldest();
   if (g_n == CAP) { memmove(g_msgs, g_msgs + 1, sizeof(Msg) * (CAP - 1)); g_n--; if (g_from) g_from--; }
   g_msgs[g_n++] = m;
   if (g_empty) { lv_obj_delete(g_empty); g_empty = nullptr; lv_obj_set_flex_grow(lv_obj_get_child(g_scroll, 0), 1); }

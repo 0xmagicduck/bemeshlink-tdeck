@@ -75,6 +75,7 @@ static uint32_t next_ts() {
 // ---------------------------------------------------------------- direct delivery
 struct Pending {
   Conv* conv;
+  uint8_t key[32];          // the conversation slot may be freed and reused while we wait
   uint32_t id, ts, deadline;
   uint8_t attempt, tries;   // attempt: MeshCore attempt number; tries: in this round
   uint8_t nacks;
@@ -92,9 +93,14 @@ int pending_attempt(uint32_t id) {
   return 0;
 }
 
+// False once the conversation was removed (or its slot handed to another contact).
+static bool alive(const Pending& p) {
+  return p.conv && p.conv->kind == msgstore::DM && !memcmp(p.conv->key, p.key, 32);
+}
+
 static bool transmit(Pending& p, bool flood) {
   uint32_t ack = 0, timeout = 0;
-  if (!msgmesh::send_direct(p.conv->key, p.text, p.ts, p.attempt, flood, ack, timeout)) return false;
+  if (!msgmesh::send_direct(p.key, p.text, p.ts, p.attempt, flood, ack, timeout)) return false;
   if (p.nacks < msg::MAX_ATTEMPTS) p.acks[p.nacks++] = ack;
   p.tries++;
   p.deadline = sys::millis() + timeout + 1500;
@@ -102,6 +108,7 @@ static bool transmit(Pending& p, bool flood) {
 }
 
 static void fail(Pending& p) {
+  if (!alive(p)) { p.conv = nullptr; return; }
   msgstore::set_state(p.conv, p.id, msgstore::ST_FAILED);
   uint32_t id = p.id;
   Conv* c = p.conv;
@@ -119,6 +126,7 @@ static Pending* start_pending(Conv* c, uint32_t id, uint32_t ts, const char* tex
   }
   memset(slot, 0, sizeof *slot);
   slot->conv = c; slot->id = id; slot->ts = ts; slot->attempt = attempt;
+  memcpy(slot->key, c->key, 32);
   snprintf(slot->text, sizeof slot->text, "%s", text);
   return slot;
 }
@@ -127,6 +135,7 @@ static void pending_loop() {
   uint32_t now = sys::millis();
   for (auto& p : g_pending) {
     if (!p.conv || (int32_t)(now - p.deadline) < 0) continue;
+    if (!alive(p)) { p.conv = nullptr; continue; }
     msg::Retry r = msg::next_retry(p.tries - 1, has_path(p.conv));
     p.attempt++;
     if (r == msg::Retry::GiveUp || !transmit(p, r == msg::Retry::Flood)) fail(p);
@@ -139,6 +148,7 @@ static void on_ack(uint32_t ack) {
     if (!p.conv) continue;
     for (int i = 0; i < p.nacks; i++) {
       if (p.acks[i] != ack) continue;
+      if (!alive(p)) { p.conv = nullptr; return; }
       msgstore::set_state(p.conv, p.id, msgstore::ST_DELIVERED);
       Conv* c = p.conv;
       uint32_t id = p.id;
@@ -396,11 +406,8 @@ static void open_from_arg(const char* arg) {
     if (c) { g_from_arg = true; open_chat(c); return; }
   } else if (!strncmp(arg, "ch:", 3)) {
     char name[32];
-    if (channel_name_of((uint8_t)atoi(arg + 3), name, sizeof name)) {
-      g_from_arg = true;
-      open_chat(msgstore::add_channel(name));
-      return;
-    }
+    Conv* c = channel_name_of((uint8_t)atoi(arg + 3), name, sizeof name) ? msgstore::add_channel(name) : nullptr;
+    if (c) { g_from_arg = true; open_chat(c); return; }
   }
   show(View::List);
 }
