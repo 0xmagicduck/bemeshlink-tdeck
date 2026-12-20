@@ -134,7 +134,7 @@ static void refresh_clock() {
     if (strcmp(lv_label_get_text(g_clock), buf)) lv_label_set_text(g_clock, buf);
     snprintf(buf, sizeof buf, "%s %d %s", k_days[tm.tm_wday], tm.tm_mday, k_months[tm.tm_mon]);
   } else {
-    lv_label_set_text(g_clock, "--:--");
+    if (strcmp(lv_label_get_text(g_clock), "--:--")) lv_label_set_text(g_clock, "--:--");
     snprintf(buf, sizeof buf, "Heure inconnue");
   }
   if (strcmp(lv_label_get_text(g_date), buf)) lv_label_set_text(g_date, buf);
@@ -151,7 +151,8 @@ static void refresh_mesh() {
   if (heard) snprintf(buf, sizeof buf, "%d nœud%s actif%s", heard, heard > 1 ? "s" : "", heard > 1 ? "s" : "");
   else snprintf(buf, sizeof buf, total ? "Aucun nœud actif" : "Aucun nœud connu");
   if (strcmp(lv_label_get_text(g_nodes), buf)) lv_label_set_text(g_nodes, buf);
-  lv_label_set_text(g_name, mesh_api::self().name);
+  mesh_api::SelfInfo me = mesh_api::self();   // unchanged text would still invalidate (an SPI flush)
+  if (strcmp(lv_label_get_text(g_name), me.name)) lv_label_set_text(g_name, me.name);
 }
 
 static void refresh_pulse() {

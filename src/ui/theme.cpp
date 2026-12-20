@@ -725,13 +725,13 @@ static void tabs_pick(lv_obj_t* t, int idx) {
 static void tabs_key_cb(lv_event_t* e) {
   lv_obj_t* t = (lv_obj_t*)lv_event_get_current_target(e);
   uint32_t k = lv_event_get_key(e);
-  if (k == LV_KEY_RIGHT) tabs_pick(t, (tabs_active(t) + 1) % tabs_count(t));
+  if (k == LV_KEY_RIGHT && tabs_count(t)) tabs_pick(t, (tabs_active(t) + 1) % tabs_count(t));
 }
 static void tabs_click_cb(lv_event_t* e) {   // keypad Enter on the strip
   lv_indev_t* in = lv_indev_active();
   if (in && lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) return;
   lv_obj_t* t = (lv_obj_t*)lv_event_get_current_target(e);
-  tabs_pick(t, (tabs_active(t) + 1) % tabs_count(t));
+  if (tabs_count(t)) tabs_pick(t, (tabs_active(t) + 1) % tabs_count(t));
 }
 static void segment_click_cb(lv_event_t* e) {   // touch on a segment
   lv_obj_t* s = (lv_obj_t*)lv_event_get_current_target(e);
@@ -967,7 +967,8 @@ static void composer_send(Composer* c) {
     toast("Message trop long", Toast::Warn);
     return;
   }
-  if (c->fn && c->fn(txt, c->user)) lv_textarea_set_text(c->ta, "");
+  lv_obj_t* ta = c->ta;   // on_send may leave the screen, which frees c and ta
+  if (c->fn && c->fn(txt, c->user) && lv_obj_is_valid(ta)) lv_textarea_set_text(ta, "");
 }
 
 static void composer_key_cb(lv_event_t* e) {
@@ -1148,7 +1149,7 @@ lv_obj_t* avatar(lv_obj_t* parent, const char* name, int size) {
   char ini[9];
   initials(name, ini);
   lv_obj_t* l = label(a, ini, size >= 40 ? font_title : size >= 32 ? font_body_strong : font_small_strong,
-                      lv_color_hex(0x18181B));
+                      color::surface);
   lv_obj_center(l);
   return a;
 }

@@ -402,4 +402,13 @@ void emoji_picker(void (*cb)(const char*, void*), void* ctx) {
   lv_group_focus_obj(g_pk.grid);
   modal_enter(g_modal.grp);
 }
+
+// The screen under the overlay is going away: close it without calling back into the app (its
+// callbacks and contexts, e.g. a composer's textarea, are about to be freed).
+void overlay_dismiss() {
+  g_confirm = {};
+  g_menu = {};
+  g_pk = {};
+  modal_close();
+}
 }  // namespace ui

@@ -23,6 +23,7 @@ void modal_enter(lv_group_t* grp);
 void scroll_focused_into_view(lv_group_t* grp);   // group focus_cb: keeps the focus visible
 void modal_leave();
 bool overlay_close_top();   // ESC: closes the open overlay; false when none
+void overlay_dismiss();     // closes it with no callback (screen change)
 
 // Home (home.cpp)
 void home_build(lv_obj_t* root);
@@ -32,6 +33,6 @@ void home_note_rx();        // a frame was heard (mesh pulse)
 
 // Status bar (nav.cpp)
 void bar_set_home(bool on_home);
-const char* bar_activities();
-const char* activity(const char* app_id);   // "" when none   // every live activity, joined ("" when none)
+const char* bar_activities();               // every live activity, joined ("" when none)
+const char* activity(const char* app_id);   // "" when none
 }  // namespace ui

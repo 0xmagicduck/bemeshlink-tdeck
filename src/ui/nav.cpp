@@ -77,6 +77,7 @@ static void show(App* app) {
 }
 
 static void leave_current() {
+  overlay_dismiss();   // an open dialog, menu or picker must not outlive the screen it points into
   App* cur = current();
   if (cur && cur->destroy) cur->destroy();
   if (!cur) home_destroy();
