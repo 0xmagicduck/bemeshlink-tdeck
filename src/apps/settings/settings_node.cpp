@@ -62,6 +62,18 @@ void build_node() {
             mesh_api::send_advert(true);
             ui::toast("Annonce envoyée", ui::Toast::Ok);
           }, nullptr);
+
+  ui::section(col, "Messages privés");
+  bool ma = sethw::multi_acks();
+  switch_row(col, "Accusés multiples", ma ? "Vos accusés partent deux fois : plus sûr, un peu plus de trafic"
+                                          : "Un seul accusé par message reçu", ma,
+             [](lv_event_t* e) {
+               bool on = switch_on(e);
+               sethw::set_multi_acks(on);
+               row_detail(lv_obj_get_parent((lv_obj_t*)lv_event_get_target(e)),
+                          on ? "Vos accusés partent deux fois : plus sûr, un peu plus de trafic"
+                             : "Un seul accusé par message reçu");
+             });
 }
 
 // ---------------- name ----------------

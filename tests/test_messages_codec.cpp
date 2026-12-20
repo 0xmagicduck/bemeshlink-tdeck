@@ -122,6 +122,19 @@ int main() {
   assert(next_retry(0, false) == Retry::Flood);
   assert(next_retry(2, false) == Retry::GiveUp);
 
+  {  // echoes: one entry per repeater, best direct SNR kept, every echo counted
+    Heard h{};
+    const uint8_t a[] = {0x4e}, b[] = {0x1a};
+    heard_add(h, a, 1, 2, false, 0);
+    heard_add(h, a, 1, 1, true, 4.5f);
+    heard_add(h, a, 1, 1, true, 2.0f);
+    heard_add(h, b, 1, 3, false, 0);
+    heard_add(h, nullptr, 0, 1, false, 0);   // relay unknown: counted only
+    assert(h.repeats == 5 && h.n == 2);
+    assert(h.r[0].direct && h.r[0].snr4 == 18 && h.r[0].hops == 1);
+    assert(!h.r[1].direct && h.r[1].hops == 3);
+  }
+
   // Relative time
   char t[24];
   Clock now{2026, 353, 0, 12, 0, 20, 11}, same{2026, 353, 0, 9, 5, 20, 11}, yest{2026, 352, 6, 22, 0, 19, 11},

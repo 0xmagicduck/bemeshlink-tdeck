@@ -93,4 +93,11 @@ void hashtag_name(const char* in, char* out, size_t cap);
 enum class Retry : uint8_t { Direct, Flood, GiveUp };
 constexpr int MAX_ATTEMPTS = 3;
 Retry next_retry(int attempt_done, bool has_path);
+
+// ---- echoes: repeaters that relayed one of our messages ----
+// Every relay we hear of our own packet is an echo; its first path entry is the repeater that
+// heard us directly. snr4 is that repeater's SNR as we heard it, known only when it was the sender.
+struct Relay { uint8_t id[3], id_len, hops; bool direct; int8_t snr4; };
+struct Heard { uint8_t repeats, n; Relay r[6]; };
+void heard_add(Heard& h, const uint8_t* id, uint8_t id_len, uint8_t hops, bool direct, float snr);
 }  // namespace msg

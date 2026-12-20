@@ -79,6 +79,13 @@ void set_auto_add(bool on) {
   MeshApiBridge::save_prefs();
 }
 
+bool multi_acks() { return MeshApiBridge::prefs().multi_acks != 0; }
+
+void set_multi_acks(bool on) {
+  MeshApiBridge::prefs().multi_acks = on ? 1 : 0;
+  MeshApiBridge::save_prefs();
+}
+
 const char* meshcore_version() { return FIRMWARE_VERSION; }
 uint32_t uptime_s() { return (uint32_t)(esp_timer_get_time() / 1000000); }
 uint32_t heap_total() { return ESP.getHeapSize(); }

@@ -101,6 +101,11 @@ static void meta_text(const Msg& m, char* out, size_t cap, lv_color_t& color, bo
     } else {
       snprintf(out, cap, "%s", t);
     }
+    if (const msg::Heard* h = st != msgstore::ST_FAILED ? heard_of(g_conv, m.id) : nullptr) {
+      size_t l = strlen(out);
+      if (h->n) snprintf(out + l, cap - l, " · %u relais", h->n);
+      else snprintf(out + l, cap - l, " · relayé");
+    }
     return;
   }
   if (m.hops == 0) snprintf(out, cap, "%s · direct", t);
@@ -605,6 +610,29 @@ static void open_actions(uint32_t id) {
     snprintf(t2, sizeof t2, "Mentionner %s", m->sender);
     ui::row(body, "@", t2, nullptr, nullptr, mention_cb, nullptr);
     ui::row(body, LV_SYMBOL_ENVELOPE, "Écrire en privé", nullptr, nullptr, private_cb, nullptr);
+  }
+  if (const msg::Heard* h = own ? heard_of(g_conv, id) : nullptr) {
+    char sec[40];
+    snprintf(sec, sizeof sec, "Entendu par · %u écho%s", h->repeats, h->repeats > 1 ? "s" : "");
+    ui::section(body, sec);
+    for (int i = 0; i < h->n; i++) {
+      const msg::Relay& r = h->r[i];
+      char name[40], detail[40];
+      mesh_api::Contact ct;
+      if (mesh_api::contact_find(r.id, r.id_len, ct)) snprintf(name, sizeof name, "%s", ct.name);
+      else {
+        int k = snprintf(name, sizeof name, "Relais ");   // as the wardrive names an unknown one
+        for (int j = 0; j < r.id_len; j++) k += snprintf(name + k, sizeof name - k, "%02X", r.id[j]);
+      }
+      if (r.direct) {
+        snprintf(detail, sizeof detail, "SNR %.1f dB", r.snr4 / 4.0);
+        if (char* dot = strchr(detail, '.')) *dot = ',';
+      } else {
+        snprintf(detail, sizeof detail, "écho à %u saut%s de vous", r.hops, r.hops > 1 ? "s" : "");
+      }
+      ui::row(body, LV_SYMBOL_WIFI, name, detail, nullptr, nullptr, nullptr);
+    }
+    if (!h->n) ui::row(body, LV_SYMBOL_WIFI, "Relayé", "Répéteur non identifié", nullptr, nullptr, nullptr);
   }
   if (own && msgstore::state_of(m->flags) == msgstore::ST_SENDING && !is_pending(id))
     ui::row(body, LV_SYMBOL_REFRESH, "Renvoyer", "Pas d’accusé de réception reçu", nullptr, retry_cb, nullptr);

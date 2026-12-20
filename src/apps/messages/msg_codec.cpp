@@ -504,4 +504,21 @@ Retry next_retry(int attempt_done, bool has_path) {
   if (!has_path) return Retry::Flood;
   return attempt_done + 1 >= MAX_ATTEMPTS - 1 ? Retry::Flood : Retry::Direct;
 }
+
+void heard_add(Heard& h, const uint8_t* id, uint8_t id_len, uint8_t hops, bool direct, float snr) {
+  if (h.repeats < 255) h.repeats++;
+  if (!id_len || id_len > 3) return;
+  int8_t s4 = (int8_t)(snr * 4 < -128 ? -128 : snr * 4 > 127 ? 127 : snr * 4);
+  for (int i = 0; i < h.n; i++) {
+    Relay& r = h.r[i];
+    if (r.id_len != id_len || memcmp(r.id, id, id_len)) continue;
+    if (hops < r.hops) r.hops = hops;
+    if (direct && (!r.direct || s4 > r.snr4)) { r.direct = true; r.snr4 = s4; }
+    return;
+  }
+  if (h.n >= (int)(sizeof h.r / sizeof h.r[0])) return;
+  Relay& r = h.r[h.n++];
+  memcpy(r.id, id, id_len);
+  r.id_len = id_len; r.hops = hops; r.direct = direct; r.snr4 = direct ? s4 : 0;
+}
 }  // namespace msg

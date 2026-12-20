@@ -27,6 +27,8 @@ bool send_text(Conv* c, const char* text);
 void retry(Conv* c, uint32_t id);
 bool is_pending(uint32_t id);     // a direct message still waiting for its ack
 int pending_attempt(uint32_t id); // 1-based attempt number shown while retrying
+// Repeaters heard relaying one of our recent messages; nullptr when none (kept in RAM only).
+const msg::Heard* heard_of(const Conv* c, uint32_t id);
 void react(Conv* c, const Msg& m, const char* emoji);
 void mark_read(Conv* c);
 void update_badge();

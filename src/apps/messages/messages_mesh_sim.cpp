@@ -2,7 +2,8 @@
 //   BML_SIM_MSG_EMPTY=1      start with no history (empty states)
 //   BML_SIM_MSGS="<ms>,ch,<slot>,<sender: text>~<ms>,dm,<contact>,<text>~<ms>,ack~<ms>,noack"
 //                            events played <ms> after the app's first poll (ack = deliver the last
-//                            direct send)
+//                            direct send; "<ms>,echo,<contact>,<hops>" = that contact relayed our
+//                            last text)
 #include "messages_mesh.h"
 #include "msg_store.h"
 #include "core/sys.h"
@@ -16,6 +17,8 @@ namespace msgmesh {
 
 static int g_hash_bytes = 1;
 static uint32_t g_last_ack;
+static Echo g_last_sent, g_echo;   // what an "echo" step relays; the echo waiting for on_event
+static bool g_echo_ready;
 
 static void seed() {
   using namespace msgstore;
@@ -72,10 +75,22 @@ void begin() {
   seed();
 }
 
-void on_event(const mesh_api::Event&) {}
+bool on_event(const mesh_api::Event& ev, Echo& out) {
+  if (ev.type != mesh_api::EV_RX_RAW || !g_echo_ready) return false;
+  g_echo_ready = false;
+  out = g_echo;
+  return true;
+}
 uint32_t channel_sender_ts(uint8_t, const char*, uint32_t fallback) { return fallback; }
-bool send_channel(uint8_t, const char*, uint32_t, uint8_t, const char*) { return true; }
-bool send_direct(const uint8_t key[32], const char*, uint32_t, uint8_t attempt, bool flood, uint32_t& ack, uint32_t& t) {
+bool send_channel(uint8_t idx, const char*, uint32_t ts, uint8_t, const char*) {
+  g_last_sent = Echo{};
+  g_last_sent.idx = idx; g_last_sent.ts = ts;
+  return true;
+}
+bool send_direct(const uint8_t key[32], const char*, uint32_t ts, uint8_t attempt, bool flood, uint32_t& ack, uint32_t& t) {
+  g_last_sent = Echo{};
+  g_last_sent.dm = true; g_last_sent.ts = ts;
+  memcpy(g_last_sent.key, key, 32);
   static uint32_t next = 5000;
   ack = next++;
   g_last_ack = ack;
@@ -126,7 +141,19 @@ void poll() {
     char* text = strchr(a, ',');
     if (!text) continue;
     *text++ = 0;
-    if (!strcmp(kind, "ch")) {
+    if (!strcmp(kind, "echo")) {
+      mesh_api::Contact c;
+      if (!mesh_api::contact_at(atoi(a), c)) continue;
+      g_echo = g_last_sent;
+      memcpy(g_echo.relay, c.pub_key, 3);
+      g_echo.relay_len = (uint8_t)g_hash_bytes;
+      g_echo.hops = (uint8_t)atoi(text);
+      g_echo.direct = g_echo.hops == 1;
+      g_echo.snr = 6.5f;
+      g_echo_ready = true;
+      ev.type = mesh_api::EV_RX_RAW;
+      mesh_api::sim_emit(ev);
+    } else if (!strcmp(kind, "ch")) {
       ev.type = mesh_api::EV_CHANNEL_MSG; ev.channel_idx = (uint8_t)atoi(a); ev.text = text;
       mesh_api::sim_emit(ev);
     } else if (!strcmp(kind, "dm")) {

@@ -19,26 +19,74 @@ static uint32_t fnv(const char* s) {
 
 void begin() {}
 
-void on_event(const mesh_api::Event& ev) {
-  if (ev.type != mesh_api::EV_RX_RAW || ev.raw_len < 4) return;
+// The repeater that heard us directly is the first path entry of a flood; a direct packet loses
+// each hop as it goes, so there it is the first hop of the path we stored for the contact.
+static void fill_relay(const mesh::Packet& pkt, const ContactInfo* c, Echo& out) {
+  int sz = pkt.getPathHashSize(), left = pkt.getPathHashCount();
+  if (pkt.isRouteFlood()) {
+    out.hops = (uint8_t)left;
+    if (left && sz <= 3) { memcpy(out.relay, pkt.path, sz); out.relay_len = (uint8_t)sz; }
+  } else if (c && c->out_path_len != OUT_PATH_UNKNOWN) {
+    int csz = (c->out_path_len >> 6) + 1, total = c->out_path_len & 63;
+    out.hops = (uint8_t)(total - left);
+    if (total && csz <= 3) { memcpy(out.relay, c->out_path, csz); out.relay_len = (uint8_t)csz; }
+  }
+  out.direct = out.hops == 1;
+}
+
+bool on_event(const mesh_api::Event& ev, Echo& out) {
+  if (ev.type != mesh_api::EV_RX_RAW || ev.raw_len < 4) return false;
   mesh::Packet pkt;
-  if (!pkt.readFrom(ev.raw, (uint8_t)ev.raw_len) || pkt.getPayloadType() != PAYLOAD_TYPE_GRP_TXT) return;
-  if (pkt.payload_len < 1 + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE) return;
+  if (!pkt.readFrom(ev.raw, (uint8_t)ev.raw_len)) return false;
   MyMesh& m = MeshApiBridge::mesh();
+  uint8_t data[MAX_PACKET_PAYLOAD + 1];
+  out = Echo{};
+  out.snr = ev.snr;
+  if (pkt.getPayloadType() == PAYLOAD_TYPE_TXT_MSG) {   // ours: source hash is us
+    if (pkt.payload_len < 2 + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE || !m.self_id.isHashMatch(&pkt.payload[1])) return false;
+    ContactsIterator it = m.startContactsIterator();
+    ContactInfo copy;
+    while (it.hasNext(&m, copy)) {
+      if (copy.id.pub_key[0] != pkt.payload[0]) continue;
+      ContactInfo* c = m.lookupContactByPubKey(copy.id.pub_key, PUB_KEY_SIZE);   // keeps its cached secret
+      if (!c) continue;
+      int len = mesh::Utils::MACThenDecrypt(c->getSharedSecret(m.self_id), data, &pkt.payload[2], pkt.payload_len - 2);
+      if (len < 5) continue;
+      out.dm = true;
+      memcpy(out.key, c->id.pub_key, 32);
+      memcpy(&out.ts, data, 4);
+      fill_relay(pkt, c, out);
+      return true;
+    }
+    return false;
+  }
+  if (pkt.getPayloadType() != PAYLOAD_TYPE_GRP_TXT) return false;
+  if (pkt.payload_len < 1 + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE) return false;
   ChannelDetails ch;
   for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
     if (!m.getChannel(i, ch) || ch.channel.hash[0] != pkt.payload[0]) continue;
-    uint8_t data[MAX_PACKET_PAYLOAD + 1];
     int len = mesh::Utils::MACThenDecrypt(ch.channel.secret, data, &pkt.payload[1], pkt.payload_len - 1);
     if (len <= 5) continue;
     data[len] = 0;
+    uint32_t ts;
+    memcpy(&ts, data, 4);
+    const char* text = (const char*)&data[5];
+    const char* me = MeshApiBridge::prefs().node_name;
+    size_t ml = strlen(me);
+    if (!strncmp(text, me, ml) && text[ml] == ':' && pkt.isRouteFlood() && pkt.getPathHashCount()) {
+      out.idx = (uint8_t)i;   // "<our name>: ..." relayed: the app matches the timestamp
+      out.ts = ts;
+      fill_relay(pkt, nullptr, out);
+      return true;
+    }
     Seen& s = g_seen[g_seen_next];
     g_seen_next = (g_seen_next + 1) % (int)(sizeof g_seen / sizeof g_seen[0]);
     s.idx = (uint8_t)i;
-    memcpy(&s.ts, data, 4);
-    s.text_hash = fnv((const char*)&data[5]);
-    return;
+    s.ts = ts;
+    s.text_hash = fnv(text);
+    return false;
   }
+  return false;
 }
 
 uint32_t channel_sender_ts(uint8_t idx, const char* text, uint32_t fallback) {

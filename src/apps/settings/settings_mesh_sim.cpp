@@ -25,6 +25,9 @@ static char g_scope[31] = "be";
 void default_scope(char* out, size_t n) { snprintf(out, n, "%s", g_scope); }
 void set_default_scope(const char* r) { snprintf(g_scope, sizeof g_scope, "%s", r); }
 void set_auto_add(bool on) { g_auto = on; }
+static bool g_multi;
+bool multi_acks() { return g_multi; }
+void set_multi_acks(bool on) { g_multi = on; }
 const char* meshcore_version() { return "v1.19.0"; }
 uint32_t uptime_s() { return 3 * 3600 + 12 * 60 + sys::millis() / 1000; }
 uint32_t heap_total() { return 320000; }

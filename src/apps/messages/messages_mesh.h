@@ -20,7 +20,19 @@ bool send_direct(const uint8_t key[32], const char* text, uint32_t ts, uint8_t a
 // EV_CHANNEL_MSG carries our receive time; this recovers the sender's timestamp (what MeshCore One
 // and MeshCore Open hash to address a message) from the raw frame. fallback when unknown.
 uint32_t channel_sender_ts(uint8_t idx, const char* text, uint32_t fallback);
-void on_event(const mesh_api::Event& ev);   // feed every event (EV_RX_RAW is what matters)
+// One of our own texts relayed by a repeater: channel slot or contact key, our timestamp, and the
+// repeater that heard us directly (relay_len 0 = unknown). direct = that repeater was the sender.
+struct Echo {
+  bool dm;
+  uint8_t idx;
+  uint8_t key[32];
+  uint32_t ts;
+  uint8_t relay[3], relay_len, hops;
+  bool direct;
+  float snr;
+};
+// Feed every event (EV_RX_RAW is what matters); true when it was an echo, filled into out.
+bool on_event(const mesh_api::Event& ev, Echo& out);
 
 // Path hash size, a global MeshCore setting (NodePrefs.path_hash_mode + 1): 1, 2 or 3 bytes.
 int path_hash_bytes();

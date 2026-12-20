@@ -20,6 +20,9 @@ bool share_location();                  // advert_loc_policy
 void set_share_location(bool on);
 bool auto_add();                        // add every heard node to contacts
 void set_auto_add(bool on);
+// Multi-acks (NodePrefs.multi_acks): direct messages we receive are acknowledged twice.
+bool multi_acks();
+void set_multi_acks(bool on);
 
 // Default flood scope (MeshCore region): channels set to "Réglage du nœud" use it. "" = whole network.
 void default_scope(char* out, size_t n);

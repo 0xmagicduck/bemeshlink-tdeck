@@ -143,6 +143,35 @@ static void pending_loop() {
   }
 }
 
+// ---------------------------------------------------------------- echoes
+// shortcut: the last 16 sent messages, in RAM; store it with the message if it should survive a reboot.
+struct Sent { Conv* conv; uint32_t id, ts; msg::Heard heard; };
+static Sent g_sent[16];
+static int g_sent_next;
+
+static void note_sent(Conv* c, uint32_t id, uint32_t ts) {
+  for (auto& s : g_sent) if (s.conv == c && s.id == id) return;   // a retry keeps what was heard
+  g_sent[g_sent_next] = Sent{c, id, ts, {}};
+  g_sent_next = (g_sent_next + 1) % (int)(sizeof g_sent / sizeof g_sent[0]);
+}
+
+const msg::Heard* heard_of(const Conv* c, uint32_t id) {
+  for (auto& s : g_sent) if (s.conv == c && s.id == id && s.heard.repeats) return &s.heard;
+  return nullptr;
+}
+
+static void on_echo(const msgmesh::Echo& e) {
+  for (auto& s : g_sent) {
+    if (!s.conv || s.ts != e.ts) continue;
+    bool match = e.dm ? s.conv->kind == msgstore::DM && !memcmp(s.conv->key, e.key, 32)
+                      : s.conv->kind == msgstore::CH && channel_slot(s.conv) == e.idx;
+    if (!match) continue;
+    msg::heard_add(s.heard, e.relay, e.relay_len, e.hops, e.direct, e.snr);
+    if (g_view == View::Chat && g_conv == s.conv) chat_update(s.id);
+    return;
+  }
+}
+
 static void on_ack(uint32_t ack) {
   for (auto& p : g_pending) {
     if (!p.conv) continue;
@@ -170,6 +199,7 @@ bool send_text(Conv* c, const char* text) {
     bool ok = slot >= 0 && msgmesh::send_channel((uint8_t)slot, text, ts, c->scope_mode, c->scope);
     uint8_t flags = msgstore::with_state(msgstore::F_OUT, ok ? msgstore::ST_NONE : msgstore::ST_FAILED);
     uint32_t id = msgstore::add_message(c, flags, ts, 0xFF, 0, me, text);
+    if (ok && id) note_sent(c, id, ts);
     if (g_view == View::Chat && g_conv == c) {
       Msg m{}; m.id = id; m.ts = ts; m.flags = flags; m.hops = 0xFF;
       snprintf(m.sender, sizeof m.sender, "%s", me);
@@ -184,6 +214,7 @@ bool send_text(Conv* c, const char* text) {
   if (!id) return false;
   Pending* p = start_pending(c, id, ts, text, 0);
   bool ok = transmit(*p, false);
+  if (ok) note_sent(c, id, ts);
   if (!ok) {
     p->conv = nullptr;
     flags = msgstore::with_state(msgstore::F_OUT, msgstore::ST_FAILED);
@@ -211,6 +242,7 @@ void retry(Conv* c, uint32_t id) {
     if (c->kind == msgstore::CH) {
       int slot = channel_slot(c);
       if (slot >= 0 && msgmesh::send_channel((uint8_t)slot, tmp[i].text, tmp[i].ts, c->scope_mode, c->scope)) {
+        note_sent(c, id, tmp[i].ts);
         msgstore::set_state(c, id, msgstore::ST_NONE);
         if (g_view == View::Chat && g_conv == c) chat_set_state(id, msgstore::ST_NONE);
       } else {
@@ -219,6 +251,7 @@ void retry(Conv* c, uint32_t id) {
     } else {
       Pending* p = start_pending(c, id, tmp[i].ts, tmp[i].text, msg::MAX_ATTEMPTS);
       if (transmit(*p, !has_path(c))) {
+        note_sent(c, id, tmp[i].ts);
         msgstore::set_state(c, id, msgstore::ST_SENDING);
         if (g_view == View::Chat && g_conv == c) chat_set_state(id, msgstore::ST_SENDING);
       } else {
@@ -253,6 +286,7 @@ void react(Conv* c, const Msg& m, const char* emoji) {
 void leave(Conv* c) {
   int slot = channel_slot(c);
   if (slot >= 0) mesh_api::channel_remove((uint8_t)slot);
+  for (auto& s : g_sent) if (s.conv == c) s.conv = nullptr;   // the slot may host another conversation
   msgstore::remove(c);
   msgstore::flush(true);
   update_badge();
@@ -333,7 +367,8 @@ static void deliver(Conv* c, const char* sender, const char* body, uint32_t ts, 
 }
 
 static void on_event(const mesh_api::Event& ev, void*) {
-  msgmesh::on_event(ev);
+  msgmesh::Echo echo;
+  if (msgmesh::on_event(ev, echo)) { on_echo(echo); return; }
   switch (ev.type) {
     case mesh_api::EV_CHANNEL_MSG: {
       char name[32], sender[32];
