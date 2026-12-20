@@ -41,8 +41,12 @@ static void fatal(const char* what) {
     heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))
 
 void setup() {
+  // Internal RAM is what Wi-Fi, Bluetooth and the drivers must have; everything else fits in the 8 MB of
+  // PSRAM. By default only blocks above 4 KB go there, which leaves ~30 KB internal once the UI is up.
+  heap_caps_malloc_extmem_enable(128);
   Serial.begin(115200);
-  for (uint32_t t = millis(); !Serial && millis() - t < 3000;) delay(10);  // let a USB host catch the first lines
+  for (uint32_t t = millis(); !Serial && millis() - t < 800;) delay(10);  // let a USB host catch the first lines
+  Serial.printf("boot: reset reason %d\n", (int)esp_reset_reason());   // 6 task watchdog, 4 crash, 9 brownout, 8 deep sleep
   board.begin();          // powers the peripherals and starts I2C on PIN_BOARD_SDA/SCL
   delay(200);             // keyboard MCU boots after the power rail
 
@@ -85,18 +89,28 @@ void setup() {
   Serial.printf("BeMeshLink %s (%s) ready\n", BML_VERSION, BML_GIT_REV);
 }
 
+// Console "perf": where a main-loop pass spends its time (microseconds summed since the last call).
+uint32_t g_perf_us[12], g_perf_loops, g_perf_max_us;
+#define T(i, call) { uint32_t t0 = micros(); call; g_perf_us[i] += micros() - t0; }
+
 void loop() {
-  the_mesh.loop();
-  interface_manager.loop();
-  sensors.loop();
+  uint32_t start = micros();
+  T(0, the_mesh.loop());
+  T(1, interface_manager.loop());
+  T(2, sensors.loop());
   rtc_clock.tick();
   board.loop();
-  mesh_api::loop();
-  net::loop();
+  T(3, mesh_api::loop());
+  T(4, net::loop());
   hal::console_loop();
   if (hal::input_activity()) power::screen_wake();
-  power::tick();
-  ui::loop();
-  lv_timer_handler();
-  delay(1);
+  T(5, power::tick());
+  static bool was_on = true;
+  if (power::screen_on() != was_on) { was_on = !was_on; hal::input_idle(!was_on); }
+  T(6, ui::loop());
+  T(7, lv_timer_handler());
+  uint32_t d = micros() - start;
+  if (d > g_perf_max_us) g_perf_max_us = d;
+  g_perf_loops++;
+  delay(power::screen_on() ? 1 : 5);   // screen off: nothing to animate, the core idles between passes
 }

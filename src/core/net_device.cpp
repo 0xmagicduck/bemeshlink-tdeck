@@ -23,8 +23,11 @@ struct Job {
   Callback cb;
   void* ctx;
   Response resp;
+  void (*fn)();   // run(): a job of its own instead of a request
 };
 static QueueHandle_t q_in, q_out;
+static int g_inflight;   // main loop only: counted in request(), released when the callback ran
+bool busy() { return g_inflight > 0; }
 
 // HTTPClient::getString() hands back bodies past 64 KB zero-filled after the first 65 536 bytes
 // (score history, map bundles). writeToStream() into this sink keeps every byte, chunked or not.
@@ -39,20 +42,41 @@ struct BodySink : Stream {
   void flush() override {}
 };
 
+// A TLS handshake with bemeshlink.app is seconds of pure computation (ECDSA P-384 chain, in software),
+// so the worker keeps one connection open and reuses it: only the first request of a burst pays for it.
+// The connection is dropped after 20 s without a request (memory, and the Wi-Fi modem sleeps again).
 static void worker(void*) {
+  WiFiClientSecure tls;
+  tls.setCACert(ROOT_CAS);
+  WiFiClient plain;
+  HTTPClient http;
+  http.setReuse(true);
+  http.setTimeout(15000);
+  http.setUserAgent(std::string("BeMeshLink-TDeck/" BML_VERSION).c_str());
   for (;;) {
     Job* j;
-    if (xQueueReceive(q_in, &j, portMAX_DELAY) != pdTRUE) continue;
+    if (xQueueReceive(q_in, &j, pdMS_TO_TICKS(20000)) != pdTRUE) {
+      http.end();
+      tls.stop();
+      plain.stop();
+      continue;
+    }
+    // The handshake never blocks: it would starve core 0's idle task past the 5 s task watchdog, which
+    // reboots the device (seen at 80 MHz, screen off). The watchdog is off for the length of a request.
+    uint32_t t_job = millis();
+    disableCore0WDT();
+    if (j->fn) {
+      http.end();   // the job brings its own connection: free ours first
+      tls.stop();
+      j->fn();
+      enableCore0WDT();
+      xQueueSend(q_out, &j, portMAX_DELAY);
+      continue;
+    }
     if (WiFi.status() != WL_CONNECTED) {
       j->resp.status = -1;
       j->resp.body = "offline";
     } else {
-      WiFiClientSecure tls;
-      tls.setCACert(ROOT_CAS);
-      WiFiClient plain;
-      HTTPClient http;
-      http.setTimeout(15000);
-      http.setUserAgent(std::string("BeMeshLink-TDeck/" BML_VERSION).c_str());
       bool https = j->url.rfind("https://", 0) == 0;
       if (!(https ? http.begin(tls, j->url.c_str()) : http.begin(plain, j->url.c_str()))) {
         j->resp.status = -2;
@@ -72,12 +96,13 @@ static void worker(void*) {
         } else {
           j->resp.body = HTTPClient::errorToString(code).c_str();
         }
-        http.end();
+        http.end();   // keeps the connection when the server allows it
+        if (j->resp.status <= 0) { tls.stop(); plain.stop(); }   // a broken connection is never reused
       }
     }
-    if (j->resp.status < 200 || j->resp.status >= 300 || j->resp.body.empty())   // failures only: the console stays quiet
-      Serial.printf("net: %s %s -> %d, %u bytes\n", j->method.c_str(), j->url.c_str(), j->resp.status,
-                    (unsigned)j->resp.body.size());
+    enableCore0WDT();
+    Serial.printf("net: %s %s -> %d, %u bytes, %lu ms\n", j->method.c_str(), j->url.c_str(), j->resp.status,
+                  (unsigned)j->resp.body.size(), millis() - t_job);
     xQueueSend(q_out, &j, portMAX_DELAY);
   }
 }
@@ -94,9 +119,12 @@ static void start_connect() {
 // The Arduino SDK pins mbedTLS to internal RAM (CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC). With Wi-Fi, BLE and the
 // display buffers up, ~50 KB is left there and a handshake fails with "Memory allocation failed":
 // TLS buffers go to PSRAM, internal RAM only as a fallback.
+// Only the large buffers: the handshake's big-number maths allocates thousands of small blocks, and those
+// are several times slower in PSRAM.
 static void* tls_calloc(size_t n, size_t size) {
-  void* p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  bool big = n * size >= 256;
+  void* p = heap_caps_calloc(n, size, (big ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_calloc(n, size, (big ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM) | MALLOC_CAP_8BIT);
 }
 
 void begin() {
@@ -115,6 +143,7 @@ void loop() {
   while (xQueueReceive(q_out, &j, 0) == pdTRUE) {
     if (j->cb) j->cb(j->resp, j->ctx);
     delete j;
+    g_inflight--;
   }
   if (g_state == State::Off) return;
   wl_status_t st = WiFi.status();
@@ -170,11 +199,19 @@ int scan_results(Ap* out, int max) {
 
 void request(const char* method, const char* url, const std::string& body, const char* ctype,
              Callback cb, void* ctx, const char* api_key) {
-  Job* j = new Job{method, url, body, ctype ? ctype : "", api_key ? api_key : "", cb, ctx, {0, ""}};
+  Job* j = new Job{method, url, body, ctype ? ctype : "", api_key ? api_key : "", cb, ctx, {0, ""}, nullptr};
+  g_inflight++;
   if (xQueueSend(q_in, &j, 0) != pdTRUE) {
     j->resp = {-3, "busy"};
     xQueueSend(q_out, &j, portMAX_DELAY);
   }
+}
+
+bool run(void (*fn)()) {
+  Job* j = new Job{"", "", "", "", "", nullptr, nullptr, {0, ""}, fn};
+  if (xQueueSend(q_in, &j, 0) != pdTRUE) { delete j; return false; }
+  g_inflight++;
+  return true;
 }
 
 const char* api_base() {

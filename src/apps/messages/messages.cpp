@@ -3,6 +3,7 @@
 #include "messages_ui.h"
 #include "messages_mesh.h"
 #include "msg_codec.h"
+#include "core/sound.h"
 #include "core/mesh_api.h"
 #include "core/sys.h"
 #include <stdio.h>
@@ -304,6 +305,7 @@ static bool g_toast_mention;
 static void notify(Conv* c, const char* who, const char* body, bool mention) {
   bool direct = c->kind == msgstore::DM;
   if (c->notify == msgstore::NOTIFY_MUTE || (c->notify == msgstore::NOTIFY_MENTIONS && !mention && !direct)) return;
+  sound::notify(direct || mention ? sound::Kind::Direct : sound::Kind::Channel);
   if (g_root && g_view == View::List) return;   // the list shows it already
   char pv[64];
   msgstore::make_preview(pv, sizeof pv, false, false, nullptr, body);

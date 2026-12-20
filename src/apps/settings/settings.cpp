@@ -23,10 +23,12 @@ bool g_arg_secure;
 
 static const Page PARENT[] = {
   P_MAIN, P_MAIN, P_WIFI, P_WIFI, P_MAIN, P_RADIO, P_MAIN, P_NODE, P_MAIN, P_BT, P_MAIN, P_MAIN, P_MAIN, P_MAIN,
+  P_MAIN, P_MAIN,
 };
 static void (*const BUILD[])() = {
   build_main, build_wifi, build_wifi_join, build_wifi_api, build_radio, build_radio_custom, build_node,
   build_node_name, build_bt, build_bt_pin, build_display, build_gps, build_storage, build_about, build_battery,
+  build_sound,
 };
 
 Page page_now() { return g_page; }
@@ -175,6 +177,8 @@ void build_main() {
   setlogic::fmt_timeout(t, sizeof t, power::screen_timeout_s());
   snprintf(b, sizeof b, "Luminosité %u/16 · veille %s", power::brightness(), t);
   nav_row(col, LV_SYMBOL_EYE_OPEN, "Affichage", b, P_DISPLAY);
+  sound_summary(b, sizeof b);
+  nav_row(col, ui::icon::BELL, "Sons", b, P_SOUND);
   battery_summary(b, sizeof b);
   nav_row(col, LV_SYMBOL_BATTERY_3, "Batterie", b, P_BATTERY);
   gps_summary(b, sizeof b);

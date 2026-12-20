@@ -7,7 +7,7 @@ namespace setui {
 
 enum Page : uint8_t {
   P_MAIN, P_WIFI, P_WIFI_JOIN, P_WIFI_API, P_RADIO, P_RADIO_CUSTOM, P_NODE, P_NODE_NAME,
-  P_BT, P_BT_PIN, P_DISPLAY, P_GPS, P_STORAGE, P_ABOUT, P_BATTERY,
+  P_BT, P_BT_PIN, P_DISPLAY, P_GPS, P_STORAGE, P_ABOUT, P_BATTERY, P_SOUND,
 };
 
 // ---- navigation (settings.cpp) ----
@@ -75,6 +75,9 @@ void build_gps();
 void build_storage();
 void build_about();
 void build_battery();
+void build_sound();
+// One line for the sounds: "Volume 6/10 · nuit 22:00-07:00".
+void sound_summary(char* out, size_t n);
 // One line for the battery: "68 % · ≈ 9 h 20 restantes", "En charge · 72 % · plein dans ≈ 1 h".
 void battery_summary(char* out, size_t n);
 }  // namespace setui

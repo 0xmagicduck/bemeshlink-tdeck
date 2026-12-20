@@ -71,6 +71,21 @@ static void mark_failed(uint64_t k, bool absent) {
   g_failed[g_nfailed++] = {k, until};
 }
 
+// Bundles the card did not have a moment ago (5 s; forgotten at once when one is written).
+static Failed g_absent[32];
+static int g_nabsent;
+static bool absent_recently(uint64_t k) {
+  for (int i = 0; i < g_nabsent; i++)
+    if (g_absent[i].key == k) return (int32_t)(g_absent[i].until - sys::millis()) > 0;
+  return false;
+}
+static void mark_absent(uint64_t k) {
+  for (int i = 0; i < g_nabsent; i++)
+    if (g_absent[i].key == k) { if ((int32_t)(g_absent[i].until - sys::millis()) <= 0) g_absent[i].until = sys::millis() + 5000; return; }
+  if (g_nabsent == (int)(sizeof g_absent / sizeof g_absent[0])) memmove(g_absent, g_absent + 1, sizeof g_absent - sizeof g_absent[0]), g_nabsent--;
+  g_absent[g_nabsent++] = {k, sys::millis() + 5000};
+}
+
 bool begin() {
   if (g_pool) return true;
   g_pool = (uint16_t*)malloc((size_t)SLOTS * PX * 2);
@@ -161,8 +176,12 @@ static void on_fetch(const net::Response& r, void* ctx) {
       g_writer.tmp = ".view";   // not ".part": a pack download may be writing the same bundle
       writer_start(g_writer, path, r.body);
     }
+    // waiting tiles load now; of the upscaled ones, only those this bundle holds can get sharper
+    // (reloading the others would decode and upscale the same pixels again after every fetch)
     for (auto& s : g_slot)
-      if (s.st == State::Fetching || (s.st == State::Ready && s.approx)) s.st = s.wanted ? State::Queued : State::Empty;
+      if (s.st == State::Fetching || (s.st == State::Ready && s.approx && s.z == z &&
+                                      s.x >> BUNDLE_SHIFT == bx && s.y >> BUNDLE_SHIFT == by))
+        s.st = s.wanted ? State::Queued : State::Empty;
   } else {
     mark_failed(g_fetch_key, r.status == 404);
     for (auto& s : g_slot)
@@ -223,11 +242,14 @@ static bool start_load(int i) {
       g_stage = Stage::Decode;
       return true;
     }
+    uint64_t k = bkey(z, bx, by);
     char path[64];
     bundle_path(path, sizeof path, z, bx, by);
-    storage::File* f = storage::open(path, "r");
+    // A failed open walks the card's directories (15 ms): a tile waiting for its turn to be fetched
+    // must not pay it on every pass.
+    storage::File* f = absent_recently(k) ? nullptr : storage::open(path, "r");
     if (!f) {
-      uint64_t k = bkey(z, bx, by);
+      mark_absent(k);
       if (d == 0 && z <= SERVER_MAX_Z && g_online && net::state() == net::State::Online && !failed_recently(k)) {
         if (g_fetching || g_writer.active()) {
           if (g_fetch_key == k) { s.st = State::Fetching; return true; }
@@ -309,7 +331,7 @@ bool pump(uint32_t budget_ms) {
   bool changed = false;
   do {
     if (g_writer.active()) {
-      writer_step(g_writer);   // a failed write only costs a refetch later
+      if (writer_step(g_writer) == 1) g_nabsent = 0;   // the card has it now (a failed write only costs a refetch later)
       continue;
     }
     if (g_stage != Stage::Idle) {

@@ -27,6 +27,11 @@ typedef void (*Callback)(const Response& r, void* ctx);
 void request(const char* method, const char* url, const std::string& body, const char* content_type,
              Callback cb, void* ctx, const char* api_key = nullptr);
 
+// Runs fn on the worker task, after the requests already queued (device only). For long jobs that
+// need its large stack and its core: the firmware update. False when the queue is full.
+bool run(void (*fn)());
+bool busy();                  // a request is waiting or running
+
 // Default origin for every bemeshlink.app call; can be changed in settings ("api_base").
 const char* api_base();
 }  // namespace net

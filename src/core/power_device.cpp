@@ -4,6 +4,8 @@
 #include "power.h"
 #include "settings.h"
 #include "battery.h"
+#include "net.h"
+#include "ota.h"
 #include "hal/hal.h"
 #include "target.h"
 
@@ -45,7 +47,11 @@ static uint8_t eff_brightness() { return g_eco && g_brightness > ECO_BRIGHT ? EC
 static uint8_t eff_kbd() { return g_eco ? 0 : g_kbd; }
 static uint16_t eff_timeout() { return g_eco && (!g_timeout || g_timeout > ECO_TIMEOUT_S) ? ECO_TIMEOUT_S : g_timeout; }
 
+static uint16_t g_fake_mv;   // console "power fake <mV>": pretend to run on a cell at that voltage
+void debug_fake_mv(uint16_t mv) { g_fake_mv = mv; }
+
 uint16_t battery_mv() {
+  if (g_fake_mv) return g_fake_mv;
   static uint16_t cached;
   static uint32_t at;
   if (!cached || millis() - at > 5000) { cached = board.getBattMilliVolts(); at = millis(); }
@@ -75,12 +81,12 @@ bool charging() { load(); gauge_tick(); return g_gauge.charging(); }
 int minutes_left() { load(); gauge_tick(); return g_gauge.minutes_left(); }
 bool eco() { load(); return g_eco; }
 bool eco_auto() { load(); return g_eco_auto; }
-void set_eco_auto(bool on) { load(); g_eco_auto = on; settings::set_int("eco_auto", on); at_eco_change: ; }
+void set_eco_auto(bool on) { load(); g_eco_auto = on; settings::set_int("eco_auto", on); }
 bool eco_forced() { load(); return g_eco_forced; }
 void set_eco_forced(bool on) { load(); g_eco_forced = on; settings::set_int("eco_force", on); }
 uint8_t eco_threshold() { return ECO_THRESHOLD; }
 
-bool on_usb() { return battery_mv() > 4250 || (bool)Serial; }   // shortcut: no charge-status pin on the T-Deck
+bool on_usb() { return !g_fake_mv && battery_mv() > 4250 || (bool)Serial; }   // shortcut: no charge-status pin on the T-Deck
 
 uint8_t brightness() { load(); return g_brightness; }
 void set_brightness(uint8_t level) {
@@ -101,12 +107,23 @@ void set_keyboard_light(uint8_t level) {
 uint16_t screen_timeout_s() { load(); return g_timeout; }
 void set_screen_timeout_s(uint16_t s) { load(); g_timeout = s; settings::set_int("scr_timeout", s); }
 
+// 240 MHz while someone looks at the screen or the network works, 80 MHz otherwise (the radio, BLE
+// and idle Wi-Fi run fine there). A TLS handshake is all computation: at 80 MHz it lasts long enough
+// for servers to hang up, so requests and updates get the full speed and finish sooner.
+static void apply_cpu() {
+  static uint32_t cur = 240;
+  ota::Phase ph = ota::progress().phase;
+  bool fast = g_screen_on || net::busy() || ph == ota::Phase::Downloading || ph == ota::Phase::Verifying;
+  uint32_t want = fast ? 240 : 80;
+  if (want != cur) { cur = want; setCpuFrequencyMhz(want); }
+}
+
 void screen_wake() {
   load();
   g_last_input = millis();
   if (!g_screen_on) {
     g_screen_on = true;
-    setCpuFrequencyMhz(240);
+    apply_cpu();
     hal::backlight(eff_brightness());
     kbd_write(eff_kbd());
   }
@@ -114,8 +131,7 @@ void screen_wake() {
 
 bool screen_on() { return g_screen_on; }
 
-// Called from the main loop: the gauge, and the screen off after the timeout (the CPU slows down
-// while it is off: the radio, BLE and Wi-Fi run fine at 80 MHz).
+// Called from the main loop: the gauge, the screen off after the timeout, the CPU speed.
 void tick() {
   load();
   gauge_tick();
@@ -124,8 +140,8 @@ void tick() {
     g_screen_on = false;
     hal::backlight(0);
     kbd_write(0);
-    setCpuFrequencyMhz(80);
   }
+  apply_cpu();
 }
 
 void reboot() { ESP.restart(); }

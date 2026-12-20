@@ -84,3 +84,6 @@ bool file_append(const char* p, const void* buf, uint32_t len) {
 bool file_remove(const char* p) { return remove(full(p).c_str()) == 0; }
 uint32_t file_size(const char* p) { struct stat st; return stat(full(p).c_str(), &st) == 0 ? st.st_size : 0; }
 }
+
+#include "sound.h"
+namespace sound_hw { void play(const sound::Melody&, uint8_t) {} }

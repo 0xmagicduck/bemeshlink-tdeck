@@ -14,6 +14,7 @@
 #include "map_app.h"
 #include "map_core.h"
 #include "map_data.h"
+#include "map_live.h"
 #include "map_tiles.h"
 #include <math.h>
 #include <stdio.h>
@@ -27,13 +28,13 @@ namespace {
 constexpr int MW = ui::W, MH = ui::H - ui::STATUS_H;   // map area: 320 x 220
 constexpr int BTN = 32, EDGE = 8;
 
-enum Layer : uint32_t { L_CONTACTS = 1, L_NETWORK = 2, L_TRAIL = 4, L_ONLINE = 8 };
+enum Layer : uint32_t { L_CONTACTS = 1, L_NETWORK = 2, L_TRAIL = 4, L_ONLINE = 8, L_LIVE = 16 };
 
 // ---- view state (kept across openings) ----
 int g_z = 15;
 double g_cx, g_cy;            // map centre in world pixels at g_z
 bool g_view_set;
-uint32_t g_layers = L_CONTACTS | L_NETWORK | L_TRAIL | L_ONLINE;
+uint32_t g_layers = L_CONTACTS | L_NETWORK | L_TRAIL | L_ONLINE | L_LIVE;
 bool g_follow;
 bool g_has_pin;
 double g_pin_lat, g_pin_lon;
@@ -77,6 +78,107 @@ void set_center(double lat, double lon) {
 }
 double center_lat() { return y_to_lat(g_cy, g_z); }
 double center_lon() { return x_to_lon(g_cx, g_z); }
+
+// ---- projection cache ----
+// The Mercator projection is double-precision trigonometry, which the ESP32-S3 does in software: far
+// too slow to redo for a thousand repeaters and a 4000-point trail on every redraw (LVGL calls the
+// draw callback once per 40-line strip). Every listed point is projected once, when its list changes,
+// to world units at zoom 22; a shift then gives its pixel at any zoom.
+struct P { int32_t x, y; };
+constexpr int P_SHIFT = 22;
+P *g_pnode, *g_pcontact, *g_ptrail;
+bool* g_contact_dup;          // a repeater contact the network list already draws
+int g_np_node = -1, g_np_contact = -1, g_np_trail = -1;
+bool g_proj_dirty = true;
+uint32_t g_live_version = ~0u;   // maplive::version() the live layer was matched for; ~0 = match again
+
+P project(double lat, double lon) {
+  return {(int32_t)lon_to_x(lon, P_SHIFT), (int32_t)lat_to_y(lat, P_SHIFT)};
+}
+
+void ensure_projection() {
+  int nn = mapdata::net_count(), nc = mapdata::contact_count(), nt = mapdata::trail_count();
+  if (!g_proj_dirty && nn == g_np_node && nc == g_np_contact && nt == g_np_trail) return;
+  g_proj_dirty = false;
+  g_pnode = (P*)realloc(g_pnode, sizeof(P) * (nn + 1));
+  g_pcontact = (P*)realloc(g_pcontact, sizeof(P) * (nc + 1));
+  g_ptrail = (P*)realloc(g_ptrail, sizeof(P) * (nt + 1));
+  g_contact_dup = (bool*)realloc(g_contact_dup, nc + 1);
+  if (!g_pnode || !g_pcontact || !g_ptrail || !g_contact_dup) { g_np_node = g_np_contact = g_np_trail = 0; return; }
+  const Node* n = mapdata::net_nodes();
+  for (int i = 0; i < nn; i++) g_pnode[i] = project(n[i].lat, n[i].lon);
+  const mapdata::Contact* k = mapdata::contacts();
+  for (int i = 0; i < nc; i++) {
+    g_pcontact[i] = project(k[i].lat, k[i].lon);
+    g_contact_dup[i] = false;
+    if (k[i].type != mesh_api::TYPE_CHAT)
+      for (int j = 0; j < nn && !g_contact_dup[i]; j++) g_contact_dup[i] = memcmp(k[i].key, n[j].key, 4) == 0;
+  }
+  const TrailPoint* t = mapdata::trail();
+  for (int i = 0; i < nt; i++) g_ptrail[i] = project(t[i].lat, t[i].lon);
+  g_np_node = nn; g_np_contact = nc; g_np_trail = nt;
+  g_live_version = ~0u;
+}
+
+void free_projection() {
+  free(g_pnode); free(g_pcontact); free(g_ptrail); free(g_contact_dup);
+  g_pnode = g_pcontact = g_ptrail = nullptr;
+  g_contact_dup = nullptr;
+  g_np_node = g_np_contact = g_np_trail = -1;
+}
+
+// Top-left corner of the view in pixels at g_z, set once per draw or hit test.
+int32_t g_left, g_top;
+void view_origin() {
+  g_left = (int32_t)lround(g_cx - MW / 2.0);
+  g_top = (int32_t)lround(g_cy - MH / 2.0);
+}
+// Screen position of a cached point; integer arithmetic only.
+inline bool to_screen(const P& p, int margin, int& x, int& y) {
+  x = (p.x >> (P_SHIFT - g_z)) - g_left;
+  y = (p.y >> (P_SHIFT - g_z)) - g_top;
+  return x >= -margin && x < MW + margin && y >= -margin && y < MH + margin;
+}
+
+// ---- live network: the stations heard in the last minutes, matched to a marker ----
+// A path hash is one byte of a key: of the repeaters that share it, the one nearest to me is the one
+// I hear. Resolved again when the lists or the table change.
+struct Live { bool known; P p; const char* name; };
+Live g_live[maplive::MAX];
+bool g_have_me;
+P g_me;
+
+void resolve_live() {
+  gps::Fix f = gps::fix();
+  mesh_api::SelfInfo me = mesh_api::self();
+  g_have_me = f.valid || me.lat != 0 || me.lon != 0;
+  g_me = f.valid ? project(f.lat, f.lon) : g_have_me ? project(me.lat, me.lon) : project(center_lat(), center_lon());
+  const maplive::Heard* h = maplive::table();
+  const Node* n = mapdata::net_nodes();
+  const mapdata::Contact* k = mapdata::contacts();
+  for (int e = 0; e < maplive::MAX; e++) {
+    g_live[e].known = false;
+    if (!h[e].count) continue;
+    int64_t best = INT64_MAX;
+    auto consider = [&](const uint8_t* key, const P& p, const char* name) {
+      if (memcmp(key, h[e].id, h[e].id_len) != 0) return;
+      int64_t dx = p.x - g_me.x, dy = p.y - g_me.y, d = dx * dx + dy * dy;
+      if (d < best) { best = d; g_live[e] = {true, p, name}; }
+    };
+    for (int i = 0; i < g_np_node; i++) consider(n[i].key, g_pnode[i], n[i].name);
+    for (int i = 0; i < g_np_contact; i++)
+      if (k[i].type != mesh_api::TYPE_CHAT) consider(k[i].key, g_pcontact[i], k[i].name);
+  }
+  g_live_version = maplive::version();
+}
+
+bool is_live(const P& p, uint32_t now) {   // its name is drawn by the live layer, with the signal
+  if (!(g_layers & L_LIVE)) return false;
+  const maplive::Heard* h = maplive::table();
+  for (int e = 0; e < maplive::MAX; e++)
+    if (g_live[e].known && h[e].count && now - h[e].at_ms < maplive::KEEP_MS && g_live[e].p.x == p.x && g_live[e].p.y == p.y) return true;
+  return false;
+}
 
 // Screen position (relative to the map object) of a lat/lon.
 bool to_screen(double lat, double lon, int margin, int& x, int& y) {
@@ -179,17 +281,19 @@ struct Hit { SelKind kind; int i; int d2; };
 
 Hit hit_test(int x, int y, int radius) {
   Hit best{S_NONE, -1, radius * radius + 1};
-  auto consider = [&](SelKind k, int i, double lat, double lon) {
-    int sx, sy;
-    if (!to_screen(lat, lon, radius, sx, sy)) return;
+  ensure_projection();
+  view_origin();
+  auto consider = [&](SelKind k, int i, bool in, int sx, int sy) {
+    if (!in) return;
     int d2 = (sx - x) * (sx - x) + (sy - y) * (sy - y);
     if (d2 < best.d2) best = {k, i, d2};
   };
+  int sx, sy;
   if (g_layers & L_CONTACTS)
-    for (int i = 0; i < mapdata::contact_count(); i++) consider(S_CONTACT, i, mapdata::contacts()[i].lat, mapdata::contacts()[i].lon);
+    for (int i = 0; i < g_np_contact; i++) consider(S_CONTACT, i, to_screen(g_pcontact[i], radius, sx, sy), sx, sy);
   if (g_layers & L_NETWORK)
-    for (int i = 0; i < mapdata::net_count(); i++) consider(S_NODE, i, mapdata::net_nodes()[i].lat, mapdata::net_nodes()[i].lon);
-  if (g_has_pin) consider(S_PIN, 0, g_pin_lat, g_pin_lon);
+    for (int i = 0; i < g_np_node; i++) consider(S_NODE, i, to_screen(g_pnode[i], radius, sx, sy), sx, sy);
+  if (g_has_pin) consider(S_PIN, 0, to_screen(g_pin_lat, g_pin_lon, radius, sx, sy), sx, sy);
   return best;
 }
 
@@ -262,11 +366,11 @@ struct Label { lv_area_t a; };
 Label g_labels[24];
 int g_nlabels;
 
-void label_at(lv_layer_t* layer, int ox, int oy, int mx, int my, const char* name, bool strong) {
+void label_at(lv_layer_t* layer, int ox, int oy, int mx, int my, const char* name, bool strong, int max_w = 120) {
   if (g_nlabels >= (int)(sizeof g_labels / sizeof g_labels[0])) return;
   lv_point_t sz;
-  lv_text_get_size(&sz, name, ui::font_small, 0, 0, 120, LV_TEXT_FLAG_NONE);
-  int w = sz.x > 120 ? 120 : sz.x, h = sz.y;
+  lv_text_get_size(&sz, name, ui::font_small, 0, 0, max_w, LV_TEXT_FLAG_NONE);
+  int w = sz.x > max_w ? max_w : sz.x, h = sz.y;
   lv_area_t a = {ox + mx + 8, oy + my - h / 2, ox + mx + 8 + w + 4, oy + my - h / 2 + h};
   if (a.x2 > ox + MW - 4) { a.x1 = ox + mx - 8 - w - 4; a.x2 = ox + mx - 8; }
   for (int i = 0; i < g_nlabels; i++)
@@ -313,25 +417,60 @@ void draw_cb(lv_event_t* e) {
   const bool names = g_z >= 15;
   const double mpp = meters_per_pixel(center_lat(), g_z);
 
+  ensure_projection();
+  view_origin();
+  // what this strip can show: markers outside it are skipped (labels are placed for the whole view,
+  // so every strip agrees on which names fit)
+  const lv_area_t clip = layer->_clip_area;
+  auto in_strip = [&](int y, int r) { return oy + y + r >= clip.y1 && oy + y - r <= clip.y2; };
+
+  // ---- live network, under the markers: a line from me to every station heard, coloured by its
+  // signal and fading as the minutes pass ----
+  const uint32_t now_ms = sys::millis();
+  const maplive::Heard* heard = maplive::table();
+  if (g_layers & L_LIVE) {
+    if (g_live_version != maplive::version()) resolve_live();
+    int mx, my;
+    to_screen(g_me, 0, mx, my);
+    for (int e = 0; e < maplive::MAX; e++) {
+      uint32_t age = now_ms - heard[e].at_ms;
+      int x, y;
+      if (!g_live[e].known || !heard[e].count || age >= maplive::KEEP_MS || !g_have_me) continue;
+      bool in = to_screen(g_live[e].p, 0, x, y);
+      if (!in && (mx < 0 || mx >= MW || my < 0 || my >= MH)) continue;   // both ends off screen
+      // LVGL lines take 16-bit-safe coordinates: keep a far end within reach
+      if (abs(x - mx) > 4000 || abs(y - my) > 4000) continue;
+      lv_color_t c = heard[e].snr >= 0 ? ui::color::ok : heard[e].snr >= -10 ? ui::color::warn : ui::color::danger;
+      line(layer, ox + mx, oy + my, ox + x, oy + y, c, 2, (lv_opa_t)(220 - age * 150 / maplive::KEEP_MS));
+    }
+  }
+
   // ---- wardrive trail: a faint path, then dots coloured by what was heard ----
-  if ((g_layers & L_TRAIL) && mapdata::trail_count()) {
+  if ((g_layers & L_TRAIL) && g_np_trail > 0) {
     const TrailPoint* t = mapdata::trail();
+    double gap = 300.0 / mpp;   // a jump of more than 300 m is two outings, not a line
+    if (gap < 3) gap = 3;
+    int64_t gap2 = gap > 30000 ? 900000000LL : (int64_t)(gap * gap);
     int px = 0, py = 0;
     bool prev_in = false;
-    for (int i = 0; i < mapdata::trail_count(); i++) {
+    for (int i = 0; i < g_np_trail; i++) {
       int x, y;
-      bool in = to_screen(t[i].lat, t[i].lon, 40, x, y);
-      if (i && (in || prev_in) && distance_m(t[i - 1].lat, t[i - 1].lon, t[i].lat, t[i].lon) < 300)
+      bool in = to_screen(g_ptrail[i], 40, x, y);
+      int64_t d2 = (int64_t)(x - px) * (x - px) + (int64_t)(y - py) * (y - py);
+      if (i && in && prev_in && d2 < 9 && i != g_np_trail - 1) continue;   // under 3 px: the next point carries the line on
+      bool strip = (y > py ? y : py) + 2 >= clip.y1 - oy && (y < py ? y : py) - 2 <= clip.y2 - oy;
+      if (i && (in || prev_in) && strip && d2 < gap2)
         line(layer, ox + px, oy + py, ox + x, oy + y, ui::color::text_faint, 2, LV_OPA_50);
       px = x; py = y; prev_in = in;
     }
     int lx = -100, ly = -100;
     int r = g_z >= 15 ? 3 : 2;
-    for (int i = 0; i < mapdata::trail_count(); i++) {
+    for (int i = 0; i < g_np_trail; i++) {
       int x, y;
-      if (!to_screen(t[i].lat, t[i].lon, 4, x, y)) continue;
-      if (abs(x - lx) + abs(y - ly) < 2 * r && i != mapdata::trail_count() - 1) continue;   // decimate on screen
+      if (!to_screen(g_ptrail[i], 4, x, y)) continue;
+      if (abs(x - lx) + abs(y - ly) < 2 * r && i != g_np_trail - 1) continue;   // decimate on screen
       lx = x; ly = y;
+      if (!in_strip(y, r)) continue;
       lv_color_t col = t[i].heard == 0 ? ui::color::danger : t[i].snr >= 0 ? ui::color::ok : ui::color::warn;
       fill_rect(layer, ox + x - r, oy + y - r, ox + x + r, oy + y + r, col, LV_OPA_COVER, LV_RADIUS_CIRCLE);
     }
@@ -340,31 +479,43 @@ void draw_cb(lv_event_t* e) {
   // ---- bemeshlink.app repeaters ----
   if (g_layers & L_NETWORK) {
     const Node* n = mapdata::net_nodes();
-    for (int i = 0; i < mapdata::net_count(); i++) {
+    for (int i = 0; i < g_np_node; i++) {
       int x, y;
-      if (!to_screen(n[i].lat, n[i].lon, 8, x, y)) continue;
+      if (!to_screen(g_pnode[i], 8, x, y) || !in_strip(y, 6)) continue;
       marker(layer, ox + x, oy + y, g_z >= 13 ? 9 : 7, status_color(n[i].status), !n[i].room, false);
     }
     if (names)
-      for (int i = 0; i < mapdata::net_count(); i++) {
+      for (int i = 0; i < g_np_node; i++) {
         int x, y;
-        if (to_screen(n[i].lat, n[i].lon, 0, x, y)) label_at(layer, ox, oy, x, y, n[i].name, false);
+        if (to_screen(g_pnode[i], 0, x, y) && !is_live(g_pnode[i], now_ms)) label_at(layer, ox, oy, x, y, n[i].name, false);
       }
   }
 
   // ---- my contacts (blue); repeaters already drawn from the network list are skipped ----
   if (g_layers & L_CONTACTS) {
     const mapdata::Contact* k = mapdata::contacts();
-    for (int i = 0; i < mapdata::contact_count(); i++) {
-      bool dup = false;
-      if (k[i].type != mesh_api::TYPE_CHAT && (g_layers & L_NETWORK))
-        for (int j = 0; j < mapdata::net_count() && !dup; j++) dup = key_matches(k[i].key, mapdata::net_nodes()[j].key);
+    for (int i = 0; i < g_np_contact; i++) {
       int x, y;
-      if (dup || !to_screen(k[i].lat, k[i].lon, 8, x, y)) continue;
-      marker(layer, ox + x, oy + y, 9, ui::color::info, k[i].type == mesh_api::TYPE_REPEATER, k[i].type == mesh_api::TYPE_ROOM);
-      if (names || k[i].type == mesh_api::TYPE_CHAT) label_at(layer, ox, oy, x, y, k[i].name, true);
+      if ((g_contact_dup[i] && (g_layers & L_NETWORK)) || !to_screen(g_pcontact[i], 8, x, y)) continue;
+      if (in_strip(y, 6))
+        marker(layer, ox + x, oy + y, 9, ui::color::info, k[i].type == mesh_api::TYPE_REPEATER, k[i].type == mesh_api::TYPE_ROOM);
+      if ((names || k[i].type == mesh_api::TYPE_CHAT) && !is_live(g_pcontact[i], now_ms)) label_at(layer, ox, oy, x, y, k[i].name, true);
     }
   }
+
+  // ---- live network, over the markers: a yellow ring on every station heard, a pulse when a frame
+  // has just arrived, and its name with the signal ----
+  if (g_layers & L_LIVE)
+    for (int e = 0; e < maplive::MAX; e++) {
+      uint32_t age = now_ms - heard[e].at_ms;
+      int x, y;
+      if (!g_live[e].known || !heard[e].count || age >= maplive::KEEP_MS || !to_screen(g_live[e].p, 30, x, y)) continue;
+      ring(layer, ox + x, oy + y, 8, ui::color::accent, 2, LV_OPA_COVER);
+      if (age < 1500) ring(layer, ox + x, oy + y, 9 + (int)age * 18 / 1500, ui::color::accent, 2, (lv_opa_t)(200 - age * 200 / 1500));
+      char lbl[48];
+      snprintf(lbl, sizeof lbl, "%s  %+d dB", g_live[e].name, (int)lroundf(heard[e].snr));
+      label_at(layer, ox, oy, x, y, lbl, true, 190);
+    }
 
   // ---- pin from "at:lat,lon" ----
   if (g_has_pin) {
@@ -518,6 +669,12 @@ void refresh_chrome() {
   else if (maptiles::fetching()) set_chip("Téléchargement de la zone…", false);
   else if (any_wait && !any_ready) set_chip("Chargement…", false);
   else if (!storage::mounted() && !nothing) set_chip("Pas de carte SD · aperçu en ligne", true);
+  else if ((g_layers & L_LIVE) && maplive::count(sys::millis())) {
+    char b[48];
+    int n = maplive::count(sys::millis());
+    snprintf(b, sizeof b, n > 1 ? "En direct · %d relais captés" : "En direct · %d relais capté", n);
+    set_chip(b, false);
+  }
   else set_chip(nullptr, false);
 }
 
@@ -731,6 +888,7 @@ void open_layers() {
   lv_obj_t* col = ui::column(g_layers_panel);
   ui::toggle(col, "Mes contacts", g_layers & L_CONTACTS, layer_cb, (void*)(uintptr_t)L_CONTACTS);
   ui::toggle(col, "Répéteurs bemeshlink.app", g_layers & L_NETWORK, layer_cb, (void*)(uintptr_t)L_NETWORK);
+  ui::toggle(col, "Relais captés en direct", g_layers & L_LIVE, layer_cb, (void*)(uintptr_t)L_LIVE);
   ui::toggle(col, "Trace wardrive", g_layers & L_TRAIL, layer_cb, (void*)(uintptr_t)L_TRAIL);
   ui::toggle(col, "Compléter la carte en Wi-Fi", g_layers & L_ONLINE, layer_cb, (void*)(uintptr_t)L_ONLINE);
   // where the repeater list comes from
@@ -852,20 +1010,46 @@ void tick(lv_timer_t*) {
   if (!g_map) return;
   maptiles::set_online((g_layers & L_ONLINE) && net::state() == net::State::Online);
   bool redraw = maptiles::pump(6);
-  if (g_contacts_dirty) { g_contacts_dirty = false; mapdata::refresh_contacts(); }
+  if (g_contacts_dirty) { g_contacts_dirty = false; mapdata::refresh_contacts(); g_proj_dirty = true; }
   if (g_layers & L_NETWORK) mapdata::net_refresh();
-  redraw |= mapdata::take_dirty();
-  static uint32_t last_gps;
+  if (mapdata::take_dirty()) { g_proj_dirty = true; redraw = true; }
+  static uint32_t last_gps, last_live, live_seen, pulse_until;
+  static double seen_lat, seen_lon;
+  static bool seen_valid;
   uint32_t now = sys::millis();
   if (now - last_gps > 1000) {   // my marker moves, the view follows when asked to
     last_gps = now;
     gps::Fix f = gps::fix();
     if (g_follow && f.valid) {
       double x = lon_to_x(f.lon, g_z), y = lat_to_y(f.lat, g_z);
-      if (fabs(x - g_cx) > 2 || fabs(y - g_cy) > 2) { g_cx = x; g_cy = y; update_tiles(); }
+      if (fabs(x - g_cx) > 2 || fabs(y - g_cy) > 2) { g_cx = x; g_cy = y; update_tiles(); redraw = true; }
     }
-    redraw = true;
+    // a full redraw costs over 100 ms: only when the fix actually changed (about a metre)
+    if (f.valid != seen_valid || fabs(f.lat - seen_lat) > 1e-5 || fabs(f.lon - seen_lon) > 1e-5) {
+      seen_valid = f.valid; seen_lat = f.lat; seen_lon = f.lon;
+      g_live_version = ~0u;   // "nearest to me" may change
+      redraw = true;
+    }
     refresh_chrome();
+  }
+#ifdef BML_SIM
+  // BML_MAP_LIVE=1: three repeaters of the fixture were just heard, at three signal levels
+  static bool sim_live;
+  if (getenv("BML_MAP_LIVE") && !sim_live && mapdata::net_count() >= 3) {
+    sim_live = true;
+    const float snr[] = {7, -4, -13};
+    for (int i = 0; i < 3; i++) {
+      const uint8_t f[] = {0x15, 0x01, mapdata::net_nodes()[i * 2].key[0], 0x00};
+      maplive::note(f, sizeof f, snr[i], now - i * 90000u - 600);
+    }
+  }
+#endif
+  if (g_layers & L_LIVE) {
+    // a frame just arrived: animate its pulse for 1.5 s (a frame every 150 ms), then one last redraw;
+    // every 20 s the lines fade a little
+    if (maplive::version() != live_seen) { live_seen = maplive::version(); pulse_until = now + 1650; }
+    bool pulsing = (int32_t)(pulse_until - now) > 0;
+    if (now - last_live > (pulsing ? 150u : 20000u)) { last_live = now; redraw = true; }
   }
   static bool reticle_was;
   bool reticle = (int32_t)(g_reticle_until - now) > 0;
@@ -876,6 +1060,7 @@ void tick(lv_timer_t*) {
 
 void on_mesh(const mesh_api::Event& ev, void*) {
   if (ev.type == mesh_api::EV_CONTACT) g_contacts_dirty = true;   // positions come with adverts
+  if (ev.type == mesh_api::EV_RX_RAW) maplive::note(ev.raw, ev.raw_len, ev.snr, sys::millis());   // map open or not
 }
 
 void boot() {
@@ -931,6 +1116,10 @@ void create(lv_obj_t* root) {
   g_reticle_until = 0;
   g_sel = S_NONE;
   g_layers = (uint32_t)settings::get_int("map_layers", (int32_t)g_layers);
+  if (!settings::get_int("map_live_set", 0)) {   // layers saved before the live layer existed
+    g_layers |= L_LIVE;
+    settings::set_int("map_live_set", 1);
+  }
   if (g_z < MIN_Z || g_z > MAX_Z) g_z = 15;
   initial_view();
   if (g_z < MIN_Z || g_z > MAX_Z) { g_z = 15; set_center(50.8466, 4.3528); }
@@ -1072,6 +1261,7 @@ void destroy() {
     lv_draw_buf_t* snap = g_tiles_ok ? lv_snapshot_take(g_map, LV_COLOR_FORMAT_RGB565) : nullptr;
     lv_obj_remove_event_cb(g_map, draw_cb);
     lv_obj_remove_event_cb(g_map, map_event);   // it reads g_map, null from here on
+    free_projection();
     if (snap) {
       lv_obj_t* img = lv_image_create(g_map);
       lv_image_set_src(img, snap);

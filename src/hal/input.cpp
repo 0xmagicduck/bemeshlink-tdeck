@@ -169,6 +169,16 @@ static void touch_read(lv_indev_t*, lv_indev_data_t* data) {
   gt911_clear();
 }
 
+static lv_indev_t *g_kp, *g_tp;
+
+// Screen off: the keyboard and the touch panel are still read (a key or a tap wakes the screen), but
+// four to six times less often. Each read is an I2C exchange: at full rate they take 15 % of the CPU.
+void input_idle(bool idle) {
+  if (!g_kp) return;
+  lv_timer_set_period(lv_indev_get_read_timer(g_kp), idle ? 40 : 10);   // a raw press must be seen twice (core/kbd_matrix.h)
+  lv_timer_set_period(lv_indev_get_read_timer(g_tp), idle ? 100 : LV_DEF_REFR_PERIOD);
+}
+
 void input_begin() {
   for (int p : {PIN_TB_UP, PIN_TB_DOWN, PIN_TB_LEFT, PIN_TB_RIGHT, PIN_TB_CLICK}) pinMode(p, INPUT_PULLUP);
   attachInterrupt(PIN_TB_UP, isr_up, FALLING);
@@ -190,5 +200,7 @@ void input_begin() {
   lv_indev_t* tp = lv_indev_create();
   lv_indev_set_type(tp, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(tp, touch_read);
+  g_kp = kp;
+  g_tp = tp;
 }
 }  // namespace hal

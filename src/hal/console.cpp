@@ -4,6 +4,10 @@
 #include "hal.h"
 #include "ui/ui.h"
 #include "core/sys.h"
+#include "core/power.h"
+#include "core/sound.h"
+
+extern uint32_t g_perf_us[12], g_perf_loops, g_perf_max_us;
 
 namespace hal {
 
@@ -53,6 +57,26 @@ static void run(char* cmd) {
   else if (!strcmp(cmd, "info"))
     Serial.printf("@@INFO version=%s rev=%s heap=%u psram=%u app=%s\n", sys::version(), sys::git_rev(),
                   sys::free_heap(), sys::free_psram(), ui::current() ? ui::current()->id : "home");
+  else if (!strcmp(cmd, "power")) {
+    if (arg && !strncmp(arg, "fake ", 5)) power::debug_fake_mv(atoi(arg + 5));
+    Serial.printf("@@ADC raw=%d cal_mv=%u\n", analogRead(4), (unsigned)analogReadMilliVolts(4) * 2);
+    Serial.printf("@@POWER mv=%u pct=%u charging=%d usb=%d min=%d eco=%d screen=%d cpu=%u reset=%d up=%lu\n",
+                  power::battery_mv(), power::battery_percent(), power::charging(), power::on_usb(),
+                  power::minutes_left(), power::eco(), power::screen_on(), (unsigned)getCpuFrequencyMhz(),
+                  (int)esp_reset_reason(), millis() / 1000);
+  }
+  else if (!strcmp(cmd, "sound") && arg) sound_hw::play(atoi(arg) ? sound::tone(atoi(arg)) : sound::jingle(), sound::volume());
+  else if (!strcmp(cmd, "perf")) {
+    static uint32_t at;
+    uint32_t ms = millis() - at;
+    at = millis();
+    Serial.printf("@@PERF ms=%lu loops=%lu max_us=%lu mesh=%lu iface=%lu sensors=%lu api=%lu net=%lu power=%lu ui=%lu lvgl=%lu flush=%lu heap_int=%u largest=%u\n",
+                  ms, g_perf_loops, g_perf_max_us, g_perf_us[0], g_perf_us[1], g_perf_us[2], g_perf_us[3], g_perf_us[4],
+                  g_perf_us[5], g_perf_us[6], g_perf_us[7], g_perf_us[8], (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    memset(g_perf_us, 0, sizeof g_perf_us);
+    g_perf_loops = g_perf_max_us = 0;
+  }
   else if (!strcmp(cmd, "reboot")) ESP.restart();
   else { Serial.printf("@@ERR unknown '%s'\n", cmd); return; }
   Serial.println("@@OK");

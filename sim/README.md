@@ -17,7 +17,8 @@ Script steps, separated by `;`:
 | `wait:<ms>` | let timers and animations run |
 | `shot:<name>` | write `sim/out/<name>.png` |
 
-No script: launcher plus every app's first screen.
+No script: launcher plus every app's first screen. `BML_BOOT_MS=700` stops the boot animation at that
+time (the first `shot` shows it); `BML_MAP_LIVE=1` adds three repeaters just heard to the map's live layer.
 
 The stand-ins hold a fixed Brussels scene (contacts, channels, GPS fix, Wi-Fi "Maison"). HTTP requests
 are answered from `sim/fixtures/<host>/<path>` (`.post` suffix for POST); anything missing returns 404.

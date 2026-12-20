@@ -25,5 +25,6 @@ void screen_wake();          // call on any input; restores the backlight
 bool screen_on();
 void reboot();
 void shutdown();             // deep sleep until the trackball is pressed
+void debug_fake_mv(uint16_t mv);   // console only: 0 = real reading
 void tick();                 // main loop: screen timeout
 }  // namespace power

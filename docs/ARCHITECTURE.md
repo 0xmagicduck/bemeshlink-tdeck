@@ -30,6 +30,15 @@ tools/              version stamping, device console client
 - Every screen is built from `ui::` widgets and colour tokens. Look changes go in `ui/theme.cpp`.
 - French is the interface language. Accented text needs the custom fonts in `ui/fonts/`.
 - Version: `VERSION` file, stamped as `BML_VERSION`; git revision as `BML_GIT_REV`.
+- Memory: internal RAM belongs to Wi-Fi, Bluetooth and the drivers. Blocks above 128 bytes, the LVGL
+  draw buffer and TLS buffers live in PSRAM (`main.cpp`, `hal/display.cpp`, `core/net_device.cpp`).
+- CPU: 240 MHz while the screen is on or a network job runs, 80 MHz otherwise (`core/power_device.cpp`).
+  Long computations on core 0 (TLS) starve its idle task: the network worker suspends that core's
+  task watchdog for the length of a request; run such jobs on it (`net::run`), not on a new task.
+- Never project coordinates in a draw callback: double trigonometry is software on the ESP32-S3.
+  The map caches integer world coordinates (`apps/map/map.cpp`, projection cache).
+- Sound: `core/sound.h` (melodies as note tables, synthesiser, night mode); the speaker is I2S
+  (`core/sound_device.cpp`).
 
 ## Commands
 
@@ -39,6 +48,9 @@ pio run -t upload                # flash over USB (/dev/ttyACM0)
 sim/build.sh && sim/build/bml-sim "open:messages;key:next;shot:msgs"   # screenshots in sim/out/
 tests/run.sh                     # host unit tests
 python3 tools/tdeck.py shot out.png   # screenshot from the real device over USB
+python3 tools/tdeck.py cmd power      # battery, gauge, CPU MHz, last reset reason (6 = task watchdog)
+python3 tools/tdeck.py cmd perf       # where the main loop spent its time since the last call, free heap
+python3 tools/tdeck.py cmd "sound 1"  # play ringtone 1-8 (0 = the boot jingle)
 ```
 
 ## Partition table (16 MB)

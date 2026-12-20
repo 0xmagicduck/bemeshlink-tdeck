@@ -1,9 +1,11 @@
 // Screen stack, status bar, boot splash, screen-off veil and the main loop hooks.
 #include "internal.h"
+#include "src/misc/lv_area_private.h"      // lv_area_intersect
 #include "core/mesh_api.h"
 #include "core/net.h"
 #include "core/gps.h"
 #include "core/power.h"
+#include "core/sound.h"
 #include "core/sys.h"
 #include <string.h>
 #include <stdio.h>
@@ -247,24 +249,112 @@ void set_activity(const char* id, const char* text) {
   snprintf(b->activity, sizeof b->activity, "%s", text ? text : "");
 }
 
-// ---------------- splash and screen-off veil ----------------
-// Splash: the Chirp mark and the name on black, then a 200 ms fade to whatever screen is ready.
+// ---------------- boot animation and screen-off veil ----------------
+// The brand's signature, in step with the jingle (core/sound.cpp). 0-450 ms: the Chirp mark draws
+// itself, bottom left to top right, as the notes climb. 560 ms, on the chord: two rings leave the mark
+// like a transmission, the name rises into place and a yellow rule opens under it. 2 s: fade to the
+// screen that is ready behind. Only the mark's area is redrawn per frame.
+static uint32_t g_splash_t0;
+static constexpr int SPL_CY = 88, SPL_MARK = 76, SPL_END = 2000;
+
+static void splash_draw(lv_event_t* e) {
+  lv_layer_t* layer = lv_event_get_layer(e);
+  lv_area_t a;
+  lv_obj_get_coords((lv_obj_t*)lv_event_get_current_target(e), &a);
+  int t = (int)lv_tick_elaps(g_splash_t0);
+  int cx = (a.x1 + a.x2 + 1) / 2, cy = (a.y1 + a.y2 + 1) / 2;
+  for (int k = 0; k < 2; k++) {   // rings: radius grows, opacity falls
+    int rt = t - 560 - k * 180;
+    if (rt < 0 || rt >= 760) continue;
+    int r = SPL_MARK / 2 - 6 + rt * 52 / 760;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE;
+    d.bg_opa = LV_OPA_TRANSP;
+    d.border_color = color::accent;
+    d.border_width = 2;
+    d.border_opa = (lv_opa_t)((760 - rt) * 170 / 760);
+    lv_area_t ra = {cx - r, cy - r, cx + r, cy + r};
+    lv_draw_rect(layer, &d, &ra);
+  }
+  // the mark's two strokes on its 64 grid (chirp_draw_cb), each drawn up to its progress
+  float s = SPL_MARK / 64.0f;
+  int x0 = cx - SPL_MARK / 2, y0 = cy - SPL_MARK / 2;
+  lv_area_t clip = {x0 + (int32_t)(13 * s + 0.5f), y0 + (int32_t)(13 * s + 0.5f),
+                    x0 + (int32_t)(51 * s + 0.5f) - 1, y0 + (int32_t)(51 * s + 0.5f) - 1};
+  lv_area_t saved = layer->_clip_area;
+  if (lv_area_intersect(&layer->_clip_area, &saved, &clip)) {
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = color::accent;
+    d.width = (int32_t)(8 * s + 0.5f);
+    const float seg[2][4] = {{7, 42, 39, 10}, {29, 58, 61, 26}};
+    for (int k = 0; k < 2; k++) {
+      float p = (t - k * 170) / 280.0f;
+      if (p <= 0) continue;
+      if (p > 1) p = 1;
+      p = 1 - (1 - p) * (1 - p);   // ease out
+      d.p1.x = x0 + seg[k][0] * s; d.p1.y = y0 + seg[k][1] * s;
+      d.p2.x = x0 + (seg[k][0] + (seg[k][2] - seg[k][0]) * p) * s;
+      d.p2.y = y0 + (seg[k][1] + (seg[k][3] - seg[k][1]) * p) * s;
+      lv_draw_line(layer, &d);
+    }
+  }
+  layer->_clip_area = saved;
+}
+
+static void splash_anim(lv_obj_t* o, lv_anim_exec_xcb_t cb, int from, int to, int ms, int delay) {
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, o);
+  lv_anim_set_exec_cb(&a, cb);
+  lv_anim_set_values(&a, from, to);
+  lv_anim_set_duration(&a, ms);
+  lv_anim_set_delay(&a, delay);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  lv_anim_set_early_apply(&a, true);
+  lv_anim_start(&a);
+}
+
 static void splash() {
   lv_obj_t* s = lv_obj_create(lv_layer_sys());
   lv_obj_remove_style_all(s);
   lv_obj_set_size(s, W, H);
   lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(s, lv_color_black(), 0);
-  lv_obj_t* m = chirp_mark(s, 72, false);
-  lv_obj_align(m, LV_ALIGN_CENTER, 0, -22);
-  lv_obj_t* n = label(s, "BeMeshLink", font_title, color::text);
-  lv_obj_align_to(n, m, LV_ALIGN_OUT_BOTTOM_MID, 0, 14);
-  char v[40];
-  snprintf(v, sizeof v, "v%s", sys::version());
+  lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
+
+  g_splash_t0 = lv_tick_get();
+  lv_obj_t* m = lv_obj_create(s);   // the animated area: the mark and its rings
+  lv_obj_remove_style_all(m);
+  lv_obj_set_size(m, 208, 2 * SPL_CY);
+  lv_obj_align(m, LV_ALIGN_TOP_MID, 0, 0);
+  lv_obj_add_event_cb(m, splash_draw, LV_EVENT_DRAW_MAIN, nullptr);
+  splash_anim(m, [](void* o, int32_t) { lv_obj_invalidate((lv_obj_t*)o); }, 0, 1600, 1600, 0);   // one redraw per frame
+
+  lv_obj_t* n = label(s, "BeMeshLink", font_display, color::text);
+  lv_obj_align(n, LV_ALIGN_TOP_MID, 0, SPL_CY + SPL_MARK / 2 + 14);
+  splash_anim(n, [](void* o, int32_t v) { lv_obj_set_style_opa((lv_obj_t*)o, (lv_opa_t)v, 0); }, 0, 255, 380, 560);
+  splash_anim(n, [](void* o, int32_t v) { lv_obj_set_style_translate_y((lv_obj_t*)o, v, 0); }, 12, 0, 420, 560);
+
+  lv_obj_t* rule = lv_obj_create(s);
+  lv_obj_remove_style_all(rule);
+  lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(rule, color::accent, 0);
+  lv_obj_set_style_radius(rule, 1, 0);
+  lv_obj_set_size(rule, 0, 2);
+  lv_obj_align(rule, LV_ALIGN_TOP_MID, 0, SPL_CY + SPL_MARK / 2 + 14 + 38);
+  splash_anim(rule, [](void* o, int32_t v) { lv_obj_set_width((lv_obj_t*)o, v); }, 0, 44, 360, 820);
+
+  char v[48];
+  snprintf(v, sizeof v, "Le réseau maillé belge · v%s", sys::version());
   lv_obj_t* ver = label(s, v, font_small, color::text_faint);
   lv_obj_align(ver, LV_ALIGN_BOTTOM_MID, 0, -12);
-  lv_obj_fade_out(s, 200, 1100);
-  lv_obj_delete_delayed(s, 1350);
+  splash_anim(ver, [](void* o, int32_t x) { lv_obj_set_style_opa((lv_obj_t*)o, (lv_opa_t)x, 0); }, 0, 255, 400, 1000);
+
+  lv_obj_fade_out(s, 260, SPL_END);
+  lv_obj_delete_delayed(s, SPL_END + 300);
+  sound::play_jingle();
 }
 
 // Screen off: an opaque black veil on the system layer, so redraws behind it cost nothing.
@@ -283,7 +373,16 @@ static void veil_tick() {
     lv_obj_set_size(g_veil, W, H);
     lv_obj_set_style_bg_opa(g_veil, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(g_veil, lv_color_black(), 0);
-  } else if (g_veil) {
+    lv_refr_now(nullptr);
+  }
+  // no pixel is rendered or sent to the panel while the backlight is off: what changes meanwhile
+  // is repainted in one go on wake
+  lv_display_enable_invalidation(lv_display_get_default(), on);
+  if (!on) return;
+  lv_obj_invalidate(lv_screen_active());
+  lv_obj_invalidate(lv_layer_top());
+  lv_obj_invalidate(lv_layer_sys());
+  if (g_veil) {
     lv_obj_fade_out(g_veil, 120, 0);
     lv_obj_delete_delayed(g_veil, 140);
     g_veil = nullptr;

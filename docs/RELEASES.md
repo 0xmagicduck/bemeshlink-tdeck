@@ -122,7 +122,7 @@ Tests of the tool: `python3 -m unittest discover -s tools/release` (needs the `o
 
 - Requires Wi-Fi and battery ≥ max(30 %, `min_battery`) or USB power, checked when the user taps
   **Installer**.
-- A FreeRTOS task on core 0 streams the body (`HTTPClient::writeToStream`, chunked or not) into the
+- The network worker (`net::run`, core 0, task watchdog suspended for the job) streams the body (`HTTPClient::writeToStream`, chunked or not) into the
   idle OTA slot with `Update.h`, hashing every byte (SHA-256). It never touches LVGL or the shared SPI
   bus; the UI polls `ota::progress()`. The user can leave the screen (the status bar shows
   `⬇ 42 %`) or cancel.

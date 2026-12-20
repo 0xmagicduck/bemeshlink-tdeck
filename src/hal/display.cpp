@@ -6,6 +6,8 @@
 #include "hal.h"
 #include "target.h"
 
+extern uint32_t g_perf_us[12];   // main.cpp, console "perf"
+
 namespace hal {
 
 static constexpr int W = 320, H = 240;
@@ -33,11 +35,22 @@ static void set_window(int x1, int y1, int x2, int y2) {
   cmd(0x2B, ra, 4);
 }
 
-static uint16_t* g_shadow;   // copy of the panel in PSRAM, for console screenshots
-const uint16_t* framebuffer() { return g_shadow; }
+// Copy of the panel in PSRAM for console screenshots. It exists from the first screenshot on: every
+// flush pays a copy for it, which no one needs away from a developer's desk.
+static uint16_t* g_shadow;
+const uint16_t* framebuffer() {
+  if (!g_shadow && (g_shadow = (uint16_t*)heap_caps_calloc(W * H, 2, MALLOC_CAP_SPIRAM))) {
+    lv_obj_invalidate(lv_screen_active());
+    lv_obj_invalidate(lv_layer_top());
+    lv_obj_invalidate(lv_layer_sys());
+    lv_refr_now(nullptr);
+  }
+  return g_shadow;
+}
 
 static void flush_cb(lv_display_t* disp, const lv_area_t* a, uint8_t* px) {
   int w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
+  uint32_t t0 = micros();
   if (g_shadow)
     for (int y = 0; y < h; y++) memcpy(&g_shadow[(a->y1 + y) * W + a->x1], px + y * w * 2, w * 2);
   set_window(a->x1, a->y1, a->x2, a->y2);
@@ -49,6 +62,7 @@ static void flush_cb(lv_display_t* disp, const lv_area_t* a, uint8_t* px) {
   shared_spi.writePixels(px, w * h * 2);   // swaps to the panel's big-endian RGB565
   digitalWrite(PIN_TFT_CS, HIGH);
   shared_spi.endTransaction();
+  g_perf_us[8] += micros() - t0;
   lv_display_flush_ready(disp);
 }
 
@@ -122,15 +136,18 @@ void display_begin() {
   shared_spi.endTransaction();
   cmd(0x29);                     // display on
 
-  g_shadow = (uint16_t*)heap_caps_calloc(W * H, 2, MALLOC_CAP_SPIRAM);
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
   lv_display_t* d = lv_display_create(W, H);
   lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
-  size_t bytes = W * BUF_LINES * 2;
-  void* b1 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-  void* b2 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-  lv_display_set_buffers(d, b1, b2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  // One buffer for the whole screen, in PSRAM: a redraw is rendered in one pass instead of six 40-line
+  // strips (each strip runs every draw callback again), and 51 KB of internal RAM stay free for Wi-Fi
+  // and Bluetooth. The flush is blocking and SPI copies through its FIFO, so neither a second buffer
+  // nor DMA-capable memory is needed.
+  size_t bytes = W * H * 2;
+  void* b1 = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+  if (!b1) { bytes = W * BUF_LINES * 2; b1 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL); }
+  lv_display_set_buffers(d, b1, nullptr, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(d, flush_cb);
 }
 }  // namespace hal

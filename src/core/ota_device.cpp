@@ -14,6 +14,7 @@
 #include <ed_25519.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#include "net.h"
 #include "ota.h"
 #include "ota_pubkey.h"
 #include "power.h"
@@ -124,11 +125,10 @@ static Error run() {
   return Error::None;
 }
 
-static void task(void*) {
+static void job() {
   Error e = run();
   g_error = e;
   g_phase = e == Error::None ? Phase::Ready : Phase::Failed;
-  vTaskDelete(nullptr);
 }
 
 bool start(const char* url, uint32_t size, const uint8_t sha256[32], const char* version) {
@@ -143,8 +143,9 @@ bool start(const char* url, uint32_t size, const uint8_t sha256[32], const char*
   g_cancel = false;
   g_error = Error::None;
   g_phase = Phase::Downloading;
-  // Core 0 with the Wi-Fi stack; TLS needs the stack the net worker also has.
-  if (xTaskCreatePinnedToCore(task, "ota", 12288, nullptr, 1, nullptr, 0) != pdPASS) {
+  // On the network worker: its 12 KB stack is already there (a new task would need as much internal
+  // RAM in one block, which a fragmented heap may not have), and it handles the task watchdog.
+  if (!net::run(job)) {
     g_error = Error::Busy;
     g_phase = Phase::Failed;
     return false;

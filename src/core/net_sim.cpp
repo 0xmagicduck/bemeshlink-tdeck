@@ -30,6 +30,7 @@ int scan_results(Ap* out, int max) {
   return n;
 }
 
+bool busy() { return false; }
 void request(const char* method, const char* url, const std::string& body, const char*, Callback cb, void* ctx, const char*) {
   // https://host/path?query -> sim/fixtures/host/path (query dropped, "/" -> index)
   std::string u = url, path;
