@@ -1,0 +1,188 @@
+{
+ "version": 1,
+ "style": "chirp-dark",
+ "format": "qoi565",
+ "tile_size": 256,
+ "bundle_shift": 2,
+ "path": "chirp-dark/{z}/{bx}/{by}.bmt",
+ "attribution": "© OpenStreetMap · Protomaps",
+ "built": "2026-12-20T13:03:16Z",
+ "regions": [
+  {
+   "id": "bruxelles",
+   "name": "Bruxelles",
+   "bbox": [
+    4.24,
+    50.76,
+    4.49,
+    50.92
+   ],
+   "minzoom": 10,
+   "maxzoom": 16,
+   "zooms": {
+    "10": {
+     "bundles": 1,
+     "bytes": 217855
+    },
+    "11": {
+     "bundles": 1,
+     "bytes": 193857
+    },
+    "12": {
+     "bundles": 1,
+     "bytes": 252000
+    },
+    "13": {
+     "bundles": 4,
+     "bytes": 1252000
+    },
+    "14": {
+     "bundles": 16,
+     "bytes": 8800000
+    },
+    "15": {
+     "bundles": 49,
+     "bytes": 35525000
+    },
+    "16": {
+     "bundles": 169,
+     "bytes": 84500000
+    }
+   },
+   "bundles": 241,
+   "bytes": 130740712
+  },
+  {
+   "id": "flandre",
+   "name": "Flandre",
+   "bbox": [
+    2.54,
+    50.68,
+    5.92,
+    51.51
+   ],
+   "minzoom": 8,
+   "maxzoom": 14,
+   "zooms": {
+    "8": {
+     "bundles": 2,
+     "bytes": 240000
+    },
+    "9": {
+     "bundles": 6,
+     "bytes": 960000
+    },
+    "10": {
+     "bundles": 8,
+     "bytes": 1742840
+    },
+    "11": {
+     "bundles": 18,
+     "bytes": 3489426
+    },
+    "12": {
+     "bundles": 50,
+     "bytes": 12600000
+    },
+    "13": {
+     "bundles": 180,
+     "bytes": 33804000
+    },
+    "14": {
+     "bundles": 680,
+     "bytes": 224400000
+    }
+   },
+   "bundles": 944,
+   "bytes": 277236266
+  },
+  {
+   "id": "wallonie",
+   "name": "Wallonie",
+   "bbox": [
+    2.84,
+    49.49,
+    6.41,
+    50.82
+   ],
+   "minzoom": 8,
+   "maxzoom": 14,
+   "zooms": {
+    "8": {
+     "bundles": 2,
+     "bytes": 240000
+    },
+    "9": {
+     "bundles": 4,
+     "bytes": 640000
+    },
+    "10": {
+     "bundles": 9,
+     "bytes": 1960695
+    },
+    "11": {
+     "bundles": 24,
+     "bytes": 4652568
+    },
+    "12": {
+     "bundles": 77,
+     "bytes": 19404000
+    },
+    "13": {
+     "bundles": 273,
+     "bytes": 51269400
+    },
+    "14": {
+     "bundles": 1025,
+     "bytes": 338250000
+    }
+   },
+   "bundles": 1414,
+   "bytes": 416416663
+  },
+  {
+   "id": "belgique",
+   "name": "Belgique",
+   "bbox": [
+    2.54,
+    49.49,
+    6.41,
+    51.51
+   ],
+   "minzoom": 6,
+   "maxzoom": 12,
+   "zooms": {
+    "6": {
+     "bundles": 1,
+     "bytes": 60000
+    },
+    "7": {
+     "bundles": 1,
+     "bytes": 90000
+    },
+    "8": {
+     "bundles": 2,
+     "bytes": 240000
+    },
+    "9": {
+     "bundles": 6,
+     "bytes": 960000
+    },
+    "10": {
+     "bundles": 12,
+     "bytes": 2614260
+    },
+    "11": {
+     "bundles": 35,
+     "bytes": 6784995
+    },
+    "12": {
+     "bundles": 120,
+     "bytes": 30240000
+    }
+   },
+   "bundles": 177,
+   "bytes": 40989255
+  }
+ ]
+}
