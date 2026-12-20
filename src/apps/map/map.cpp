@@ -281,7 +281,7 @@ bool key_matches(const uint8_t* a, const uint8_t* b) { return memcmp(a, b, 4) ==
 void draw_cb(lv_event_t* e) {
   lv_layer_t* layer = lv_event_get_layer(e);
   lv_area_t c;
-  lv_obj_get_coords(g_map, &c);
+  lv_obj_get_coords((lv_obj_t*)lv_event_get_current_target(e), &c);
   const int ox = c.x1, oy = c.y1;
 
   // ---- tiles ----
@@ -503,8 +503,15 @@ void refresh_chrome() {
   }
   bool nothing = g_tiles_ok && !any_ready && !any_wait;
   if (g_empty) {
-    if (nothing && !g_menu && !g_card) lv_obj_remove_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
+    if (nothing && !g_menu && !g_card) {
+      // the hint names the one thing that would bring the map here
+      const char* h = (g_layers & L_ONLINE) && net::state() == net::State::Online ? "Rien en ligne à ce zoom : dézoomez."
+                      : storage::mounted() ? "Téléchargez la zone, ou passez en Wi-Fi."
+                                           : "Insérez une carte SD, ou passez en Wi-Fi.";
+      lv_obj_t* eh = lv_obj_get_child(lv_obj_get_child(g_empty, 0), 1);
+      if (strcmp(lv_label_get_text(eh), h) != 0) lv_label_set_text(eh, h);
+      lv_obj_remove_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
+    } else lv_obj_add_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
   }
   if (!g_tiles_ok) set_chip("Mémoire insuffisante pour la carte", true);
   else if ((int32_t)(g_hint_until - sys::millis()) > 0) set_chip("Boule : déplacer · clic : menu", false);
@@ -921,6 +928,8 @@ void empty_cb(lv_event_t*) { mapapp::offline_open(); }
 void create(lv_obj_t* root) {
   g_root = root;
   g_quitting = false;
+  g_reticle_until = 0;
+  g_sel = S_NONE;
   g_layers = (uint32_t)settings::get_int("map_layers", (int32_t)g_layers);
   if (g_z < MIN_Z || g_z > MAX_Z) g_z = 15;
   initial_view();
@@ -968,7 +977,7 @@ void create(lv_obj_t* root) {
   lv_obj_t* et = lv_label_create(etx);
   lv_label_set_text(et, "Pas de carte ici");
   lv_obj_t* eh = lv_label_create(etx);
-  lv_label_set_text(eh, storage::mounted() ? "Téléchargez la zone, ou passez en Wi-Fi." : "Insérez une carte SD, ou passez en Wi-Fi.");
+  lv_label_set_text(eh, "");
   lv_obj_set_width(eh, lv_pct(100));
   lv_label_set_long_mode(eh, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_font(eh, ui::font_small, 0);
@@ -1050,11 +1059,24 @@ void create(lv_obj_t* root) {
   refresh_chrome();
 }
 
+void free_snapshot(lv_event_t* e) { lv_draw_buf_destroy((lv_draw_buf_t*)lv_event_get_user_data(e)); }
+
 void destroy() {
   if (mapapp::offline_is_open()) mapapp::offline_close();
   if (g_timer) lv_timer_delete(g_timer);
   g_timer = nullptr;
   save_view();
+  // The old screen keeps drawing while it slides out, but the tile memory goes now: freeze the map
+  // into a picture for those 160 ms (or leave it blank if memory is short).
+  if (g_map) {
+    lv_draw_buf_t* snap = g_tiles_ok ? lv_snapshot_take(g_map, LV_COLOR_FORMAT_RGB565) : nullptr;
+    lv_obj_remove_event_cb(g_map, draw_cb);
+    if (snap) {
+      lv_obj_t* img = lv_image_create(g_map);
+      lv_image_set_src(img, snap);
+      lv_obj_add_event_cb(img, free_snapshot, LV_EVENT_DELETE, snap);
+    }
+  }
   g_root = g_map = g_sent_prev = g_sent_next = g_chip = g_locate = g_menu = g_card = g_layers_panel = g_empty = nullptr;
   g_sel = S_NONE;
   g_nvis = 0;

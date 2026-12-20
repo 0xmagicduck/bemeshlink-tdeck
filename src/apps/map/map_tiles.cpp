@@ -47,7 +47,11 @@ static bool g_online;
 static bool g_fetching, g_failed_last;
 static uint64_t g_fetch_key;
 static Writer g_writer;
-struct Failed { uint64_t key; uint32_t at; };
+// The last fetched bundle stays in memory: tiles show at once, and without an SD card at all.
+// shortcut: one bundle only; a view across two bundles without a card refetches when panning back.
+static uint64_t g_mem_key;
+static std::string g_mem;
+struct Failed { uint64_t key; uint32_t until; };
 static Failed g_failed[24];
 static int g_nfailed;
 
@@ -55,13 +59,15 @@ static uint64_t bkey(int z, uint32_t bx, uint32_t by) { return (uint64_t)z << 48
 
 static bool failed_recently(uint64_t k) {
   for (int i = 0; i < g_nfailed; i++)
-    if (g_failed[i].key == k) return sys::millis() - g_failed[i].at < 120000;   // retry after 2 min
+    if (g_failed[i].key == k) return (int32_t)(g_failed[i].until - sys::millis()) > 0;
   return false;
 }
-static void mark_failed(uint64_t k) {
-  for (int i = 0; i < g_nfailed; i++) if (g_failed[i].key == k) { g_failed[i].at = sys::millis(); return; }
-  if (g_nfailed < (int)(sizeof g_failed / sizeof g_failed[0])) g_failed[g_nfailed++] = {k, sys::millis()};
-  else { memmove(g_failed, g_failed + 1, sizeof g_failed - sizeof g_failed[0]); g_failed[g_nfailed - 1] = {k, sys::millis()}; }
+// Not on the server: leave it for 10 minutes. Network trouble: try again shortly.
+static void mark_failed(uint64_t k, bool absent) {
+  uint32_t until = sys::millis() + (absent ? 600000u : 15000u);
+  for (int i = 0; i < g_nfailed; i++) if (g_failed[i].key == k) { g_failed[i].until = until; return; }
+  if (g_nfailed == (int)(sizeof g_failed / sizeof g_failed[0])) memmove(g_failed, g_failed + 1, sizeof g_failed - sizeof g_failed[0]), g_nfailed--;
+  g_failed[g_nfailed++] = {k, until};
 }
 
 bool begin() {
@@ -90,6 +96,8 @@ void end() {
   g_buf = nullptr;
   g_cap = 0;
   g_fetching = false;
+  std::string().swap(g_mem);
+  g_mem_key = 0;
   g_gen++;
 }
 
@@ -144,11 +152,17 @@ static void on_fetch(const net::Response& r, void* ctx) {
   bool ok = r.status == 200 && bundle_valid((const uint8_t*)r.body.data(), r.body.size(), z, bx, by);
   g_failed_last = !ok && r.status != 404;
   if (ok) {
-    char path[64];
-    bundle_path(path, sizeof path, z, bx, by);
-    writer_start(g_writer, path, r.body);
+    g_mem = r.body;
+    g_mem_key = g_fetch_key;
+    if (storage::mounted()) {
+      char path[64];
+      bundle_path(path, sizeof path, z, bx, by);
+      writer_start(g_writer, path, r.body);
+    }
+    for (auto& s : g_slot)
+      if (s.st == State::Fetching || (s.st == State::Ready && s.approx)) s.st = s.wanted ? State::Queued : State::Empty;
   } else {
-    mark_failed(g_fetch_key);
+    mark_failed(g_fetch_key, r.status == 404);
     for (auto& s : g_slot)
       if (s.st == State::Fetching) s.st = State::Queued;   // try the lower zooms instead
   }
@@ -189,6 +203,23 @@ static bool start_load(int i) {
           s.approx = true;
           return true;
         }
+    }
+    if (bkey(z, bx, by) == g_mem_key && !g_mem.empty()) {   // just fetched: straight from memory
+      uint32_t off, len;
+      const uint8_t* m = (const uint8_t*)g_mem.data();
+      if (!bundle_entry(m, bundle_slot(x, y), g_mem.size(), off, len) || len == 0) continue;
+      if (len > g_cap) {
+        uint8_t* b = (uint8_t*)realloc(g_buf, len);
+        if (!b) { s.st = State::Missing; return true; }
+        g_buf = b;
+        g_cap = len;
+      }
+      memcpy(g_buf, m + off, len);
+      if (!qoi_begin(g_qoi, g_buf, len)) continue;
+      g_ls = i; g_lz = s.z; g_lx = s.x; g_ly = s.y; g_up = d;
+      s.st = State::Loading;
+      g_stage = Stage::Decode;
+      return true;
     }
     char path[64];
     bundle_path(path, sizeof path, z, bx, by);
@@ -269,14 +300,7 @@ bool pump(uint32_t budget_ms) {
   bool changed = false;
   do {
     if (g_writer.active()) {
-      int r = writer_step(g_writer);
-      if (r != 0) {
-        if (r < 0) mark_failed(g_fetch_key);
-        // reload what waited on the network, and what showed an upscale meanwhile
-        for (auto& s : g_slot) {
-          if (s.st == State::Fetching || (s.st == State::Ready && s.approx)) s.st = s.wanted ? State::Queued : State::Empty;
-        }
-      }
+      writer_step(g_writer);   // a failed write only costs a refetch later
       continue;
     }
     if (g_stage != Stage::Idle) {
