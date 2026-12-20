@@ -7,8 +7,9 @@ phone apps still work alongside the on-device UI.
 
 Local changes, all marked `BeMeshLink`:
 - `MyMesh.h`: `friend class MeshApiBridge;` so `src/core/mesh_bridge.h` can reach private state.
+- `MyMesh.h`: `extern MyMesh& the_mesh;` (a reference): `src/main.cpp` builds the object in PSRAM.
 - `MyMesh.cpp`: `mesh_rx_tap` at the top of `logRxRaw()` and `mesh_response_tap` at the top of
   `onContactResponse()`.
 
-To update: copy the four files from the new tag, re-apply the three changes, bump the tag in
+To update: copy the four files from the new tag, re-apply the four changes, bump the tag in
 `platformio.ini`.

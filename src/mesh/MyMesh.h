@@ -267,4 +267,4 @@ private:
   AdvertPath advert_paths[ADVERT_PATH_TABLE_SIZE]; // circular table
 };
 
-extern MyMesh the_mesh;
+extern MyMesh& the_mesh;   // BeMeshLink: lives in PSRAM (src/main.cpp)
