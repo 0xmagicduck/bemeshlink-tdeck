@@ -17,6 +17,9 @@ public:
     the_mesh.next_ack_idx = (the_mesh.next_ack_idx + 1) % EXPECTED_ACK_TABLE_SIZE;
   }
   static void send_flood_scoped(mesh::Packet* pkt) { the_mesh.sendFloodScoped(default_scope(), pkt, 0); }
+  // Scope (region) used for the next flood sends; null key = default scope. See MyMesh::sendFloodScoped.
+  static TransportKey& send_scope() { return the_mesh.send_scope; }
+  static bool& send_unscoped() { return the_mesh.send_unscoped; }
   static TransportKey default_scope() {
     TransportKey k;
     memcpy(&k.key, the_mesh._prefs.default_scope_key, sizeof(k.key));
