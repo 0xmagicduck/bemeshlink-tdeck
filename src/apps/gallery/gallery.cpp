@@ -328,8 +328,7 @@ static void page_detail(lv_obj_t* root, lv_obj_t* col) {
   lv_obj_set_size(top, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_hor(top, ui::SP2, 0);
-  lv_obj_set_style_pad_ver(top, ui::SP2, 0);
+  lv_obj_set_style_pad_bottom(top, ui::SP2, 0);
   lv_obj_set_style_pad_column(top, ui::SP3, 0);
   ui::avatar(top, g_sel.name, 44);
   lv_obj_t* who = lv_obj_create(top);
@@ -354,8 +353,7 @@ static void page_detail(lv_obj_t* root, lv_obj_t* col) {
   lv_obj_remove_style_all(st);
   lv_obj_set_size(st, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(st, LV_FLEX_FLOW_ROW);
-  lv_obj_set_style_pad_hor(st, ui::SP2, 0);
-  lv_obj_set_style_pad_ver(st, ui::SP1, 0);
+
   char buf[32], a[24];
   ui::stat(st, "SNR (dB)", "7,25");
   snprintf(buf, sizeof buf, "%d", g_sel.path_len);
@@ -374,7 +372,8 @@ static void page_detail(lv_obj_t* root, lv_obj_t* col) {
   lv_obj_t* k = ui::kv_row(col, "Clé", key);
   lv_obj_set_style_text_font(k, ui::font_mono, 0);
   if (g_sel.lat_e6 || g_sel.lon_e6) {
-    snprintf(buf, sizeof buf, "%.4f, %.4f", g_sel.lat_e6 / 1e6, g_sel.lon_e6 / 1e6);
+    snprintf(buf, sizeof buf, "%.4f N · %.4f E", g_sel.lat_e6 / 1e6, g_sel.lon_e6 / 1e6);
+    for (char* c = buf; *c; c++) if (*c == '.') *c = ',';   // French decimal comma
     ui::kv_row(col, "Position", buf);
   } else {
     ui::kv_row(col, "Position", "non partagée");
@@ -398,7 +397,7 @@ static void show(int page) {
   if (page == 7) title = "Nœuds";
   ui::header(g_root, title, page < 0 ? "design" : nullptr);
   if (page == 4) { page_states(g_root); return; }
-  lv_obj_t* col = page == 0 || page == 5 ? ui::reader(g_root) : ui::column(g_root);
+  lv_obj_t* col = page == 0 || page == 5 || page == 8 ? ui::reader(g_root) : ui::column(g_root);
   switch (page) {
     case 0: page_type(col); break;
     case 1: page_rows(col); break;

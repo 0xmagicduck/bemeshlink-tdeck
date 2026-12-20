@@ -383,6 +383,7 @@ void emoji_picker(void (*cb)(const char*, void*), void* ctx) {
   lv_obj_set_flex_flow(g_pk.grid, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_scroll_dir(g_pk.grid, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(g_pk.grid, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_remove_flag(g_pk.grid, LV_OBJ_FLAG_SCROLL_WITH_ARROW);   // RIGHT moves the cursor, not the view
   lv_obj_add_flag(g_pk.grid, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(g_pk.grid, pk_grid_key_cb, LV_EVENT_KEY, nullptr);
   lv_obj_add_event_cb(g_pk.grid, pk_grid_click_cb, LV_EVENT_CLICKED, nullptr);

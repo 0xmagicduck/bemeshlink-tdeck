@@ -81,7 +81,7 @@ static void key_cb(lv_event_t* e) { open(((App*)lv_event_get_user_data(e))->id);
 static lv_obj_t* make_key(lv_obj_t* parent, App* a) {
   lv_obj_t* k = lv_obj_create(parent);
   lv_obj_remove_style_all(k);
-  lv_obj_set_size(k, 74, 46);
+  lv_obj_set_size(k, 74, 54);
   lv_obj_set_style_radius(k, 8, 0);
   lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(k, color::surface, 0);
@@ -93,17 +93,17 @@ static lv_obj_t* make_key(lv_obj_t* parent, App* a) {
   lv_obj_remove_flag(k, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_t* ic = label(k, a->icon, font_body, a->accent ? lv_color_hex(a->accent) : color::text_dim);
   paint_label(ic);
-  lv_obj_align(ic, LV_ALIGN_TOP_LEFT, 8, 6);
+  lv_obj_align(ic, LV_ALIGN_TOP_LEFT, 8, 8);
   lv_obj_t* nm = lv_label_create(k);   // inherits the key's text colour
   lv_label_set_text(nm, a->name);
   lv_obj_set_style_text_font(nm, font_small, 0);
   lv_obj_set_width(nm, 74 - 14);
   one_line(nm);
-  lv_obj_align(nm, LV_ALIGN_BOTTOM_LEFT, 8, -5);
+  lv_obj_align(nm, LV_ALIGN_BOTTOM_LEFT, 8, -7);
   Key& key = g_keys[g_nkeys++];
   key.app = a;
   key.badge = count_badge(k, badge(a->id));
-  lv_obj_align(key.badge, LV_ALIGN_TOP_RIGHT, -5, 5);
+  lv_obj_align(key.badge, LV_ALIGN_TOP_RIGHT, -6, 7);
   // A running activity (wardrive, tracking...) lights a small dot, like a recording lamp.
   key.live = lv_obj_create(k);
   lv_obj_remove_style_all(key.live);
@@ -112,7 +112,7 @@ static lv_obj_t* make_key(lv_obj_t* parent, App* a) {
   lv_obj_set_style_bg_opa(key.live, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(key.live, color::accent, 0);
   lv_obj_set_style_bg_color(key.live, color::on_accent, ON_FOCUS);
-  lv_obj_align(key.live, LV_ALIGN_TOP_RIGHT, -8, 9);
+  lv_obj_align(key.live, LV_ALIGN_TOP_RIGHT, -9, 12);
   lv_obj_add_flag(key.live, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_event_cb(k, key_cb, LV_EVENT_CLICKED, a);
   focus_surface(k);
@@ -197,36 +197,36 @@ void home_build(lv_obj_t* root) {
   g_alerts_unread = -1;   // force the first build
   lv_obj_t* hero = lv_obj_create(root);
   lv_obj_remove_style_all(hero);
-  lv_obj_set_size(hero, lv_pct(100), 112);
+  lv_obj_set_size(hero, lv_pct(100), 98);
   lv_obj_remove_flag(hero, LV_OBJ_FLAG_SCROLLABLE);
 
   g_clock = label(hero, "", font_hero, color::text);
-  lv_obj_set_pos(g_clock, PAD - 2, 2);
+  lv_obj_set_pos(g_clock, PAD - 2, -6);   // cap top on the right column's cap line
   g_date = label(hero, "", font_small, color::text_dim);
-  lv_obj_set_pos(g_date, PAD, 61);
+  lv_obj_set_pos(g_date, PAD, 50);
 
   const int rx = 180, rw = W - rx - PAD;
   g_name = label(hero, "", font_body_strong, color::text);
-  lv_obj_set_pos(g_name, rx, 10);
+  lv_obj_set_pos(g_name, rx, 2);
   lv_obj_set_width(g_name, rw);
   one_line(g_name);
   g_nodes = label(hero, "", font_small, color::text_dim);
-  lv_obj_set_pos(g_nodes, rx, 30);
+  lv_obj_set_pos(g_nodes, rx, 20);
   lv_obj_set_width(g_nodes, rw);
   one_line(g_nodes);
   g_pulse_obj = lv_obj_create(hero);
   lv_obj_remove_style_all(g_pulse_obj);
-  lv_obj_set_pos(g_pulse_obj, rx, 52);
+  lv_obj_set_pos(g_pulse_obj, rx, 42);
   lv_obj_set_size(g_pulse_obj, PULSE_N * 4 - 1, 20);
   lv_obj_add_event_cb(g_pulse_obj, pulse_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
   g_pulse_cap = label(hero, "", font_small, color::text_faint);
-  lv_obj_set_pos(g_pulse_cap, rx, 76);
+  lv_obj_set_pos(g_pulse_cap, rx, 64);
   g_pulse_dirty = true;
 
   g_alerts = lv_obj_create(hero);
   lv_obj_remove_style_all(g_alerts);
   lv_obj_set_size(g_alerts, rx - PAD - SP2, LV_SIZE_CONTENT);
-  lv_obj_set_pos(g_alerts, PAD, 86);
+  lv_obj_set_pos(g_alerts, PAD, 72);
   lv_obj_set_flex_flow(g_alerts, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(g_alerts, 6, 0);
   lv_obj_remove_flag(g_alerts, LV_OBJ_FLAG_SCROLLABLE);
