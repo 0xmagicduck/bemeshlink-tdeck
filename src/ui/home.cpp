@@ -152,7 +152,10 @@ static void refresh_mesh() {
   else snprintf(buf, sizeof buf, total ? "Aucun nœud actif" : "Aucun nœud connu");
   if (strcmp(lv_label_get_text(g_nodes), buf)) lv_label_set_text(g_nodes, buf);
   lv_label_set_text(g_name, mesh_api::self().name);
+}
 
+static void refresh_pulse() {
+  char buf[48];
   pulse_advance();
   if (g_pulse_dirty) {
     g_pulse_dirty = false;
@@ -247,6 +250,7 @@ void home_build(lv_obj_t* root) {
 
   refresh_clock();
   refresh_mesh();
+  refresh_pulse();
   refresh_alerts();
 }
 
@@ -258,6 +262,7 @@ void home_destroy() {
 void home_tick() {
   if (!g_clock) return;
   refresh_clock();
+  refresh_pulse();
   refresh_alerts();
   static uint32_t last_mesh;
   if (sys::millis() - last_mesh > 5000) {   // contact scan: up to 350 copies, not every second
