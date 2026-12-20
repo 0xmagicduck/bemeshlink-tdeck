@@ -1,5 +1,5 @@
-// Screen stack, launcher, status bar, toasts and dialogs.
-#include "ui.h"
+// Screen stack, status bar, boot splash, screen-off veil and the main loop hooks.
+#include "internal.h"
 #include "core/mesh_api.h"
 #include "core/net.h"
 #include "core/gps.h"
@@ -14,9 +14,7 @@ namespace ui {
 
 static lv_group_t* g_group;
 static App* g_stack[8];
-static int g_depth = 0;          // 0 = launcher
-static lv_obj_t* g_bar;
-static lv_obj_t *g_time, *g_activity, *g_icons, *g_batt;
+static int g_depth = 0;          // 0 = home
 static uint32_t g_last_bar = 0;
 
 struct Badge { const char* id; int count; char activity[24]; };
@@ -30,6 +28,13 @@ static Badge* badge_slot(const char* id, bool create) {
 }
 
 lv_group_t* group() { return g_group; }
+
+// Every focused object scrolls into view, whoever created it (instantly: scroll animations are
+// full redraws of the list on a 40 MHz SPI panel).
+void scroll_focused_into_view(lv_group_t* g) {
+  lv_obj_t* o = lv_group_get_focused(g);
+  if (o) lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+}
 void focus(lv_obj_t* o) {
   if (lv_obj_get_group(o) != g_group) lv_group_add_obj(g_group, o);
   lv_group_focus_obj(o);
@@ -43,6 +48,8 @@ static App* find_app(const char* id) {
 
 static lv_obj_t* new_screen(lv_obj_t** root_out) {
   lv_obj_t* scr = lv_obj_create(nullptr);
+  lv_obj_remove_style_all(scr);
+  lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(scr, color::bg, 0);
   lv_obj_set_style_text_color(scr, color::text, 0);
   lv_obj_set_style_text_font(scr, font_body, 0);
@@ -57,82 +64,22 @@ static lv_obj_t* new_screen(lv_obj_t** root_out) {
   return scr;
 }
 
-// ---------------- launcher ----------------
-static void tile_cb(lv_event_t* e) { open(((App*)lv_event_get_user_data(e))->id); }
-
-static void build_launcher(lv_obj_t* root) {
-  lv_obj_t* top = lv_obj_create(root);
-  lv_obj_remove_style_all(top);
-  lv_obj_set_size(top, lv_pct(100), 34);
-  lv_obj_set_style_pad_hor(top, 10, 0);
-  lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_t* brand = lv_label_create(top);
-  lv_label_set_text(brand, "BeMeshLink");
-  lv_obj_set_style_text_font(brand, font_title, 0);
-  lv_obj_set_style_text_color(brand, color::accent, 0);
-  lv_obj_t* who = lv_label_create(top);
-  lv_label_set_text(who, mesh_api::self().name);
-  lv_obj_set_style_text_font(who, font_small, 0);
-  lv_obj_set_style_text_color(who, color::text_dim, 0);
-
-  lv_obj_t* grid = lv_obj_create(root);
-  lv_obj_remove_style_all(grid);
-  lv_obj_set_width(grid, lv_pct(100));
-  lv_obj_set_flex_grow(grid, 1);
-  lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_style_pad_all(grid, 8, 0);
-  lv_obj_set_style_pad_gap(grid, 8, 0);
-  lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
-  for (int i = 0; i < APP_COUNT; i++) {
-    App* a = APPS[i];
-    if (a->hidden) continue;
-    lv_obj_t* t = lv_obj_create(grid);
-    lv_obj_remove_style_all(t);
-    lv_obj_set_size(t, 94, 72);
-    lv_obj_set_style_radius(t, 12, 0);
-    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(t, color::surface, 0);
-    lv_obj_set_style_bg_color(t, color::surface2, LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(t, 2, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_color(t, color::accent, LV_STATE_FOCUS_KEY);
-    lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(t, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t* ic = lv_label_create(t);
-    lv_label_set_text(ic, a->icon);
-    lv_obj_set_style_text_font(ic, font_title, 0);
-    lv_obj_set_style_text_color(ic, a->accent ? lv_color_hex(a->accent) : color::accent, 0);
-    lv_obj_align(ic, LV_ALIGN_TOP_LEFT, 10, 10);
-    lv_obj_t* nm = lv_label_create(t);
-    lv_label_set_text(nm, a->name);
-    lv_obj_set_style_text_color(nm, color::text, 0);
-    lv_obj_align(nm, LV_ALIGN_BOTTOM_LEFT, 10, -8);
-    Badge* b = badge_slot(a->id, false);
-    if (b && b->count > 0) {
-      lv_obj_t* bd = lv_label_create(t);
-      char n[8];
-      snprintf(n, sizeof n, "%d", b->count);
-      lv_label_set_text(bd, n);
-      lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, 0);
-      lv_obj_set_style_bg_color(bd, color::accent, 0);
-      lv_obj_set_style_text_color(bd, color::on_accent, 0);
-      lv_obj_set_style_text_font(bd, font_small, 0);
-      lv_obj_set_style_radius(bd, 8, 0);
-      lv_obj_set_style_pad_hor(bd, 5, 0);
-      lv_obj_align(bd, LV_ALIGN_TOP_RIGHT, -8, 8);
-    }
-    lv_obj_add_event_cb(t, tile_cb, LV_EVENT_CLICKED, a);
-    lv_group_add_obj(g_group, t);
-  }
-}
-
-static void show(App* app, bool forward) {
+// Screen changes are cuts, not slides: on a 40 MHz SPI panel every animated frame is a full
+// 150 KB redraw that stalls the mesh loop, and a three-frame slide reads as a stutter.
+static void show(App* app) {
   lv_group_remove_all_objs(g_group);
   lv_obj_t* root;
   lv_obj_t* scr = new_screen(&root);
+  bar_set_home(app == nullptr);
   if (app) app->create(root);
-  else build_launcher(root);
-  lv_screen_load_anim(scr, forward ? LV_SCR_LOAD_ANIM_MOVE_LEFT : LV_SCR_LOAD_ANIM_MOVE_RIGHT, 160, 0, true);
+  else home_build(root);
+  lv_screen_load_anim(scr, LV_SCR_LOAD_ANIM_NONE, 0, 0, true);
+}
+
+static void leave_current() {
+  App* cur = current();
+  if (cur && cur->destroy) cur->destroy();
+  if (!cur) home_destroy();
 }
 
 static char g_arg[96];
@@ -144,36 +91,46 @@ void open(const char* id, const char* arg) {
   snprintf(g_arg, sizeof g_arg, "%s", arg ? arg : "");
   App* a = find_app(id);
   if (!a || g_depth >= (int)(sizeof g_stack / sizeof g_stack[0])) return;
-  App* cur = current();
-  if (cur == a) return;
-  if (cur && cur->destroy) cur->destroy();
+  if (current() == a) return;
+  leave_current();
   g_stack[g_depth++] = a;
-  show(a, true);
+  show(a);
 }
 
 void back() {
   App* cur = current();
   if (!cur) return;
   if (cur->on_back && cur->on_back()) return;
-  if (cur->destroy) cur->destroy();
+  leave_current();
   g_depth--;
   g_arg[0] = 0;
-  show(current(), false);
+  show(current());
 }
 
 void home() {
-  App* cur = current();
-  if (!cur) return;
-  if (cur->destroy) cur->destroy();
+  if (!current()) return;
+  leave_current();
   g_depth = 0;
-  show(nullptr, false);
+  g_arg[0] = 0;
+  show(nullptr);
 }
 
 // ---------------- status bar ----------------
-static lv_obj_t* bar_label(lv_obj_t* parent, lv_color_t c) {
-  lv_obj_t* l = lv_label_create(parent);
-  lv_obj_set_style_text_font(l, font_small, 0);
-  lv_obj_set_style_text_color(l, c, 0);
+static lv_obj_t* g_bar;
+static lv_obj_t *g_time, *g_activity, *g_unread, *g_ble, *g_wifi, *g_gps, *g_batt, *g_batt_pct;
+static bool g_on_home;
+
+void bar_set_home(bool on_home) {
+  g_on_home = on_home;
+  if (g_time) {
+    if (on_home) lv_obj_add_flag(g_time, LV_OBJ_FLAG_HIDDEN);   // the home screen shows a big clock
+    else lv_obj_remove_flag(g_time, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static lv_obj_t* bar_icon(const char* sym) {
+  lv_obj_t* l = label(g_bar, sym, font_small, color::text);
+  lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
   return l;
 }
 
@@ -182,18 +139,62 @@ static void build_bar() {
   lv_obj_remove_style_all(g_bar);
   lv_obj_set_size(g_bar, W, STATUS_H);
   lv_obj_set_style_bg_opa(g_bar, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(g_bar, lv_color_black(), 0);
-  lv_obj_set_style_pad_hor(g_bar, 6, 0);
+  lv_obj_set_style_bg_color(g_bar, color::bg, 0);
+  lv_obj_set_style_pad_left(g_bar, PAD, 0);
+  lv_obj_set_style_pad_right(g_bar, SP2, 0);
   lv_obj_set_flex_flow(g_bar, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(g_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(g_bar, 6, 0);
+  lv_obj_set_style_pad_column(g_bar, 7, 0);
   lv_obj_remove_flag(g_bar, LV_OBJ_FLAG_CLICKABLE);
-  g_time = bar_label(g_bar, color::text);
-  g_activity = bar_label(g_bar, color::accent);
+  lv_obj_remove_flag(g_bar, LV_OBJ_FLAG_SCROLLABLE);
+  g_time = label(g_bar, "", font_small_strong, color::text);
+  g_activity = label(g_bar, "", font_small_strong, color::accent);
   lv_obj_set_flex_grow(g_activity, 1);
-  lv_label_set_long_mode(g_activity, LV_LABEL_LONG_DOT);
-  g_icons = bar_label(g_bar, color::text_dim);
-  g_batt = bar_label(g_bar, color::text);
+  one_line(g_activity);
+  g_unread = bar_icon("");
+  lv_obj_set_style_text_color(g_unread, color::accent, 0);
+  lv_obj_set_style_text_font(g_unread, font_small_strong, 0);
+  g_ble = bar_icon(LV_SYMBOL_BLUETOOTH);
+  g_wifi = bar_icon(LV_SYMBOL_WIFI);
+  g_gps = bar_icon(icon::CROSSHAIRS);
+  lv_obj_t* batt = lv_obj_create(g_bar);
+  lv_obj_remove_style_all(batt);
+  lv_obj_set_size(batt, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(batt, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(batt, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(batt, 4, 0);
+  g_batt_pct = label(batt, "", font_small, color::text_dim);
+  g_batt = battery_glyph(batt);
+}
+
+static void show_if(lv_obj_t* o, bool on) {
+  if (on == lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) {
+    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+static void set_text(lv_obj_t* l, const char* s) {   // avoids invalidating (and an SPI flush) when unchanged
+  if (strcmp(lv_label_get_text(l), s) != 0) lv_label_set_text(l, s);
+}
+static void set_color(lv_obj_t* l, lv_color_t c) {
+  if (!lv_color_eq(lv_obj_get_style_text_color(l, 0), c)) lv_obj_set_style_text_color(l, c, 0);
+}
+
+const char* activity(const char* id) {
+  Badge* b = badge_slot(id, false);
+  return b ? b->activity : "";
+}
+
+const char* bar_activities() {
+  static char buf[64];
+  buf[0] = 0;
+  for (auto& b : g_badges) {
+    if (b.id && b.activity[0]) {
+      if (buf[0]) strncat(buf, "   ", sizeof buf - strlen(buf) - 1);
+      strncat(buf, b.activity, sizeof buf - strlen(buf) - 1);
+    }
+  }
+  return buf;
 }
 
 static void refresh_bar() {
@@ -207,32 +208,28 @@ static void refresh_bar() {
   } else {
     snprintf(buf, sizeof buf, "--:--");
   }
-  lv_label_set_text(g_time, buf);
+  set_text(g_time, buf);
 
-  buf[0] = 0;
-  for (auto& b : g_badges) {
-    if (b.id && b.activity[0]) {
-      if (buf[0]) strncat(buf, "  ", sizeof buf - strlen(buf) - 1);
-      strncat(buf, b.activity, sizeof buf - strlen(buf) - 1);
-    }
-  }
-  lv_label_set_text(g_activity, buf);
+  set_text(g_activity, bar_activities());
 
-  char ic[48] = "";
   int unread = badge("messages");
-  if (unread > 0) snprintf(ic + strlen(ic), sizeof ic - strlen(ic), LV_SYMBOL_ENVELOPE "%d ", unread);
-  if (mesh_api::self().ble_connected) strcat(ic, LV_SYMBOL_BLUETOOTH " ");
-  if (net::state() == net::State::Online) strcat(ic, LV_SYMBOL_WIFI " ");
-  if (gps::enabled() && gps::fix().valid) strcat(ic, LV_SYMBOL_GPS " ");
-  lv_label_set_text(g_icons, ic);
+  snprintf(buf, sizeof buf, LV_SYMBOL_ENVELOPE " %d", unread);
+  set_text(g_unread, buf);
+  show_if(g_unread, unread > 0);
+  show_if(g_ble, mesh_api::self().ble_connected);
+  net::State ns = net::state();
+  show_if(g_wifi, ns == net::State::Online || ns == net::State::Connecting);
+  set_color(g_wifi, ns == net::State::Online ? color::text : color::text_faint);
+  bool gps_on = gps::enabled();
+  show_if(g_gps, gps_on);
+  set_color(g_gps, gps_on && gps::fix().valid ? color::text : color::text_faint);
 
   uint8_t pct = power::battery_percent();
-  const char* sym = power::on_usb() ? LV_SYMBOL_CHARGE : pct > 80 ? LV_SYMBOL_BATTERY_FULL
-                  : pct > 55 ? LV_SYMBOL_BATTERY_3 : pct > 30 ? LV_SYMBOL_BATTERY_2
-                  : pct > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
-  snprintf(buf, sizeof buf, "%s %u%%", sym, pct);
-  lv_label_set_text(g_batt, buf);
-  lv_obj_set_style_text_color(g_batt, pct <= 10 && !power::on_usb() ? color::danger : color::text, 0);
+  bool usb = power::on_usb();
+  snprintf(buf, sizeof buf, "%u%%", pct);
+  set_text(g_batt_pct, buf);
+  set_color(g_batt_pct, pct <= 10 && !usb ? color::danger : color::text_dim);
+  battery_glyph_set(g_batt, pct, usb);
 }
 
 void set_badge(const char* id, int count) {
@@ -249,115 +246,88 @@ void set_activity(const char* id, const char* text) {
   snprintf(b->activity, sizeof b->activity, "%s", text ? text : "");
 }
 
-// ---------------- toast ----------------
-void toast(const char* text, Toast kind) {
-  lv_obj_t* t = lv_label_create(lv_layer_top());
-  lv_label_set_text(t, text);
-  lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(t, LV_SIZE_CONTENT);
-  lv_obj_set_style_max_width(t, W - 40, 0);
-  lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-  lv_color_t edge = kind == Toast::Ok ? color::ok : kind == Toast::Warn ? color::warn
-                  : kind == Toast::Error ? color::danger : color::accent;
-  lv_obj_set_style_bg_color(t, color::surface2, 0);
-  lv_obj_set_style_border_side(t, LV_BORDER_SIDE_LEFT, 0);
-  lv_obj_set_style_border_width(t, 3, 0);
-  lv_obj_set_style_border_color(t, edge, 0);
-  lv_obj_set_style_text_color(t, color::text, 0);
-  lv_obj_set_style_radius(t, 6, 0);
-  lv_obj_set_style_pad_hor(t, 10, 0);
-  lv_obj_set_style_pad_ver(t, 6, 0);
-  lv_obj_align(t, LV_ALIGN_BOTTOM_MID, 0, -8);
-  lv_obj_delete_delayed(t, 2600);
-}
-
-// ---------------- confirm dialog ----------------
-struct Confirm { void (*cb)(bool, void*); void* ctx; lv_obj_t* scrim; };
-static Confirm g_confirm;
-static lv_group_t* g_modal_group;
-
-static void set_indev_group(lv_group_t* grp) {
-  for (lv_indev_t* i = lv_indev_get_next(nullptr); i; i = lv_indev_get_next(i))
-    if (lv_indev_get_type(i) == LV_INDEV_TYPE_KEYPAD || lv_indev_get_type(i) == LV_INDEV_TYPE_ENCODER)
-      lv_indev_set_group(i, grp);
-}
-
-static void confirm_close(bool yes) {
-  if (!g_confirm.scrim) return;
-  lv_obj_delete(g_confirm.scrim);
-  g_confirm.scrim = nullptr;
-  set_indev_group(g_group);
-  lv_group_delete(g_modal_group);
-  g_modal_group = nullptr;
-  if (g_confirm.cb) g_confirm.cb(yes, g_confirm.ctx);
-}
-
-void confirm(const char* title, const char* text, const char* yes, void (*cb)(bool, void*), void* ctx) {
-  if (g_confirm.scrim) confirm_close(false);
-  g_confirm = {cb, ctx, nullptr};
-  lv_obj_t* s = lv_obj_create(lv_layer_top());
+// ---------------- splash and screen-off veil ----------------
+// Splash: the Chirp mark and the name on black, then a 200 ms fade to whatever screen is ready.
+static void splash() {
+  lv_obj_t* s = lv_obj_create(lv_layer_sys());
   lv_obj_remove_style_all(s);
   lv_obj_set_size(s, W, H);
-  lv_obj_set_style_bg_opa(s, LV_OPA_70, 0);
+  lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(s, lv_color_black(), 0);
-  lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
-  g_confirm.scrim = s;
-  lv_obj_t* box = card(s);
-  lv_obj_set_width(box, 260);
-  lv_obj_center(box);
-  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_style_pad_row(box, 8, 0);
-  lv_obj_t* t = lv_label_create(box);
-  lv_label_set_text(t, title);
-  lv_obj_set_style_text_font(t, font_title, 0);
-  lv_obj_t* m = lv_label_create(box);
-  lv_label_set_text(m, text);
-  lv_obj_set_width(m, lv_pct(100));
-  lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_color(m, color::text_dim, 0);
-  lv_obj_t* btns = lv_obj_create(box);
-  lv_obj_remove_style_all(btns);
-  lv_obj_set_size(btns, lv_pct(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(btns, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(btns, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(btns, 8, 0);
-  g_modal_group = lv_group_create();
-  lv_obj_t* no_b = button(btns, "Annuler", false, [](lv_event_t*) { confirm_close(false); }, nullptr);
-  lv_obj_t* yes_b = button(btns, yes, true, [](lv_event_t*) { confirm_close(true); }, nullptr);
-  lv_group_remove_obj(no_b);
-  lv_group_remove_obj(yes_b);
-  lv_group_add_obj(g_modal_group, no_b);
-  lv_group_add_obj(g_modal_group, yes_b);
-  lv_group_focus_obj(yes_b);
-  set_indev_group(g_modal_group);
+  lv_obj_t* m = chirp_mark(s, 72, false);
+  lv_obj_align(m, LV_ALIGN_CENTER, 0, -22);
+  lv_obj_t* n = label(s, "BeMeshLink", font_title, color::text);
+  lv_obj_align_to(n, m, LV_ALIGN_OUT_BOTTOM_MID, 0, 14);
+  char v[40];
+  snprintf(v, sizeof v, "v%s", sys::version());
+  lv_obj_t* ver = label(s, v, font_small, color::text_faint);
+  lv_obj_align(ver, LV_ALIGN_BOTTOM_MID, 0, -12);
+  lv_obj_fade_out(s, 200, 1100);
+  lv_obj_delete_delayed(s, 1350);
 }
 
+// Screen off: an opaque black veil on the system layer, so redraws behind it cost nothing.
+// On wake it fades out in 120 ms, the only full-screen animation the firmware allows.
+static lv_obj_t* g_veil;
+static bool g_was_on = true;
+
+static void veil_tick() {
+  bool on = power::screen_on();
+  if (on == g_was_on) return;
+  g_was_on = on;
+  if (!on) {
+    if (g_veil) lv_obj_delete(g_veil);
+    g_veil = lv_obj_create(lv_layer_sys());
+    lv_obj_remove_style_all(g_veil);
+    lv_obj_set_size(g_veil, W, H);
+    lv_obj_set_style_bg_opa(g_veil, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(g_veil, lv_color_black(), 0);
+  } else if (g_veil) {
+    lv_obj_fade_out(g_veil, 120, 0);
+    lv_obj_delete_delayed(g_veil, 140);
+    g_veil = nullptr;
+  }
+}
+
+// ---------------- input ----------------
 void key_event(uint32_t key) {
   if (key == LV_KEY_ESC) {
-    if (g_confirm.scrim) confirm_close(false);
-    else back();
+    if (overlay_close_top()) return;
+    back();
   }
 }
 
 // ---------------- lifecycle ----------------
+static void rx_listener(const mesh_api::Event& ev, void*) {
+  if (ev.type == mesh_api::EV_RX_RAW) home_note_rx();
+}
+
 void begin() {
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);   // Belgium
   tzset();
+  theme_init(lv_display_get_default());
   g_group = lv_group_create();
   lv_group_set_wrap(g_group, true);
-  set_indev_group(g_group);
+  lv_group_set_focus_cb(g_group, scroll_focused_into_view);
+  for (lv_indev_t* i = lv_indev_get_next(nullptr); i; i = lv_indev_get_next(i))
+    if (lv_indev_get_type(i) == LV_INDEV_TYPE_KEYPAD || lv_indev_get_type(i) == LV_INDEV_TYPE_ENCODER)
+      lv_indev_set_group(i, g_group);
   build_bar();
+  mesh_api::subscribe(rx_listener, nullptr);
   for (int i = 0; i < APP_COUNT; i++) if (APPS[i]->boot) APPS[i]->boot();
-  show(nullptr, true);
+  show(nullptr);
   refresh_bar();
+  splash();
 }
 
 void loop() {
   for (int i = 0; i < APP_COUNT; i++) if (APPS[i]->bg_loop) APPS[i]->bg_loop();
+  veil_tick();
   uint32_t now = sys::millis();
-  if (now - g_last_bar > 1000) {
+  if (now - g_last_bar > 1000 && power::screen_on()) {
     g_last_bar = now;
     refresh_bar();
+    if (!current()) home_tick();
   }
 }
 }  // namespace ui

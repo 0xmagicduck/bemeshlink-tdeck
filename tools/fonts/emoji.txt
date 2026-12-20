@@ -1,0 +1,19 @@
+# Emoji baked into the firmware fonts (monochrome Noto Emoji) and offered by ui::emoji_picker.
+# One category per "## Name" line (the picker tab label), emoji separated by spaces.
+# Single code points only: VS16, ZWJ and skin tones render as nothing, sequences fall apart.
+## Visages
+😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😚 😋 😛 😜 🤪 😝 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 🥹 😦 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 💀 💩 🤡 👻 👽 🤖 🙈 🙉 🙊
+## Gestes
+👋 🤚 ✋ 🖖 👌 🤏 ✌ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝ 👍 👎 ✊ 👊 👏 🙌 🤲 🤝 🙏 ✍ 💪 👀 🧠 🫡 🤷 🤦 🙋 🏃 🚶 🧍
+## Cœurs
+❤ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣ 💕 💞 💓 💗 💖 💘 💯 💢 💥 💫 💦 💨 💬 💭 💤 🔥 ✨ ⭐ 🌟 ⚡ 🎉 🎊 🎁 🎈 🏆 🥇
+## Nature
+☀ 🌤 ⛅ ☁ 🌦 🌧 ⛈ 🌩 🌨 ❄ ⛄ 🌬 🌪 🌫 🌈 ☔ 💧 🌊 🌙 🌍 🌲 🌳 🌱 🌿 🍀 🌸 🌻 🌹 🍁 🍂 🐶 🐱 🦊 🐻 🐼 🐸 🐵 🐔 🐧 🐦 🦉 🐝 🦋 🐌 🐞 🐢 🐟 🐳 🐴 🦄
+## Table
+🍎 🍋 🍌 🍉 🍇 🍓 🍒 🥑 🍅 🥕 🥐 🥖 🧀 🍟 🍕 🍔 🌭 🥪 🍝 🍜 🍣 🍦 🍩 🍪 🎂 🍰 🍫 🧇 ☕ 🍵 🍺 🍻 🥂 🍷 🍸
+## Objets
+📡 🛰 📶 🔋 🪫 🔌 💡 🔦 📻 📱 💻 ⌨ 🧭 🔭 ⏰ ⏳ 📅 📌 📍 📎 ✂ 🔒 🔓 🔑 🔧 🔨 🛠 ⚙ 🧰 📦 📫 ✉ 📨 📝 📖 💶 📷 🎧 🎵 🎶 🎮 🎲 ⚽ 🎸
+## Voyage
+🚗 🚙 🚌 🚑 🚒 🚓 🚲 🛴 🏍 🚂 🚆 🚇 🚊 ✈ 🚁 🚀 ⛵ ⚓ ⛽ 🚦 🚧 🏠 🏡 🏢 🏥 🏫 ⛪ 🏰 ⛰ 🏔 🏕 🏖 🗺 🧳 🏁 🚩
+## Signes
+✅ ☑ ✔ ❌ ❎ ➕ ➖ ❓ ❗ ⚠ 🚫 ⛔ 🆘 🆗 🆕 🆒 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟥 🟨 🟩 🟦 ⬛ ⬜ ▶ ⏸ ⏹ 🔁 🔄 🔔 🔕 📢 🔊 🔇 ♻ 🏳 ⬆ ⬇ ⬅ ➡ ↩ ℹ ♥
