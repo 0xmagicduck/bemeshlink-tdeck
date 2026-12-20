@@ -104,7 +104,11 @@ static void on_map(lv_event_t*) {
   snprintf(a, sizeof a, "at:%.6f,%.6f", c.lat_e6 / 1e6, c.lon_e6 / 1e6);
   ui::open("map", a);
 }
-static void on_status(lv_event_t*) { g_sreq.st = R_IDLE; go(V_STATUS); }
+static void on_status(lv_event_t*) {
+  // mesh_api hands a reply to the oldest pending request for that node: keep waiting on it.
+  if (g_sreq.st != R_WAIT || memcmp(g_sreq.key, g_key, 32)) g_sreq.st = R_IDLE;
+  go(V_STATUS);
+}
 static void on_trace(lv_event_t*) { g_treq.st = R_IDLE; go(V_TRACE); }
 static void on_login(lv_event_t*) {
   if (memcmp(g_lreq.key, g_key, 32)) { g_lreq.st = R_IDLE; g_lreq.pw[0] = 0; memcpy(g_lreq.key, g_key, 32); }
@@ -302,7 +306,7 @@ static void qr_screen(lv_obj_t* root, bool me) {
   lv_obj_set_style_radius(tile, 10, 0);
   lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_align(tile, LV_ALIGN_LEFT_MID, 0, 0);
-  char uri[200];
+  char uri[256];   // a 31-byte name fully percent-encoded needs ~210
   int len = contact_uri(name, key, type, uri, sizeof uri);
   lv_obj_t* qr = lv_qrcode_create(tile);
   lv_qrcode_set_size(qr, 150);
@@ -483,11 +487,16 @@ static void trace_start() {
 static void on_trace_again(lv_event_t*) { trace_start(); go(V_TRACE); }
 
 static void hop_name(const uint8_t* hash, int len, char* out, size_t n) {
+  // 1-byte hashes collide often: only a repeater can be a hop, so ignore other contacts.
   Contact c;
   char h[8];
   to_hex(hash, len, h);
-  if (nodes_mesh::contact_find(hash, len, c)) snprintf(out, n, "%s", c.name);
-  else snprintf(out, n, "Répéteur %s", h);
+  snprintf(out, n, "Répéteur %s", h);
+  for (int i = 0, cnt = nodes_mesh::contact_count(); i < cnt; i++)
+    if (nodes_mesh::contact_at(i, c) && c.type == mesh_api::TYPE_REPEATER && !memcmp(c.pub_key, hash, len)) {
+      snprintf(out, n, "%s", c.name);
+      return;
+    }
 }
 
 static void trace_step(lv_obj_t* list, const char* name, const char* hash, bool has_snr, float snr, bool end, bool last) {
@@ -653,7 +662,8 @@ static void build_login(lv_obj_t* root) {
   lv_obj_add_event_cb(g_pw_ta, [](lv_event_t*) { g_pw_ta = nullptr; }, LV_EVENT_DELETE, nullptr);
   const char* msg = nullptr;
   if (g_lreq.st == R_FAIL) msg = "Mot de passe refusé.";
-  else if (g_lreq.st == R_TIMEOUT) msg = "Pas de réponse. Le nœud est peut-être hors de portée.";
+  // MeshCore repeaters and rooms stay silent on a wrong password, so a timeout usually means that.
+  else if (g_lreq.st == R_TIMEOUT) msg = "Pas de réponse : mot de passe refusé, ou nœud hors de portée.";
   else if (g_lreq.st == R_BAD) msg = "Envoi impossible pour l'instant.";
   if (msg) {
     lv_obj_t* m = label(col, msg, ui::font_small, ui::color::danger);
@@ -706,7 +716,7 @@ void views_loop() {
 
 void views_reset() {
   g_pw_ta = nullptr;
-  g_sreq.st = R_IDLE;
+  if (g_sreq.st != R_WAIT) g_sreq.st = R_IDLE;   // a pending status reply is still ours (see on_status)
   g_treq.st = R_IDLE;
   if (g_lreq.st == R_WAIT) nodes_mesh::login_cancel();
   g_lreq.st = R_IDLE;

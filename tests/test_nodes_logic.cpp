@@ -195,6 +195,11 @@ static void test_trace() {
   assert(r.hops == 5 && r.hash_bytes == 1 && r.hashes[2] == 0xD0);
   assert(r.snr[0] == 7.0f && r.snr[2] == -2.0f && r.snr[5] == 6.5f);
   assert(!parse_trace(raw, i, tag + 1, 0, r));   // other tag
+  {   // 8-byte entries (flags 3): never ours, refused before they overrun hashes[]
+    uint8_t big[32] = {(9 << 2) | 2, 1, 20};
+    put32(big + 3, tag); put32(big + 7, 0); big[11] = 3;
+    assert(!parse_trace(big, 12 + 8, tag, 0, r));
+  }
   raw[1] = 3;                                    // still on its way (heard mid-route)
   uint8_t mid[64];
   memcpy(mid, raw, 2); memcpy(mid + 2, snr, 3); memcpy(mid + 5, raw + 7, i - 7);

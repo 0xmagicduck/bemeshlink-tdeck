@@ -15,7 +15,7 @@ static bool response_tap(const ContactInfo& c, const uint8_t* data, uint8_t len)
   // Status replies are 4 + 48..56 bytes; login replies are short. Leave anything long alone.
   if (g_login.fn && len >= 5 && len < 4 + 48 && memcmp(g_login.key, c.id.pub_key, 4) == 0) {
     bool ok = false, admin = false;
-    if (memcmp(&data[4], "OK", 2) == 0) ok = true;                  // legacy repeater reply
+    if (len >= 6 && memcmp(&data[4], "OK", 2) == 0) ok = true;                  // legacy repeater reply
     else if (data[4] == RESP_SERVER_LOGIN_OK) { ok = true; admin = len > 6 && data[6] != 0; }
     LoginFn fn = g_login.fn;
     g_login.fn = nullptr;

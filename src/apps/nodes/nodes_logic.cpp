@@ -302,6 +302,7 @@ bool parse_trace(const uint8_t* raw, int len, uint32_t tag, float final_snr, Tra
   if (u32(raw + i) != tag) return false;
   uint8_t flags = raw[i + 8];
   i += 9;
+  if ((flags & 3) > 1) return false;   // we only send 1- and 2-byte entries; larger ones would overrun hashes[]
   int e = 1 << (flags & 3);
   int hash_len = len - i;
   if (hash_len <= 0 || hash_len % e || hash_len / e > TRACE_MAX) return false;

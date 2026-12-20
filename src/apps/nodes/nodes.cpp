@@ -680,7 +680,7 @@ static void bg_loop() {
     ui::toast(t, ui::Toast::Info);
     g_new_count = 0;
   }
-  if (g_dirty && g_root && g_view == V_LIST) {
+  if (g_dirty && !g_new_count && g_root && g_view == V_LIST) {   // once per burst, with the toast
     g_dirty = false;
     rebuild_list_keep_focus();
   }
