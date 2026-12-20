@@ -125,7 +125,8 @@ double num(V v, double def) {
 
 long integer(V v, long def) {
   double d = num(v, NAN);
-  return isnan(d) ? def : (long)d;
+  // out-of-range double -> long is undefined: clamp what the network sends
+  return isnan(d) ? def : d >= 2147483647.0 ? 2147483647L : d <= -2147483648.0 ? -2147483647L - 1 : (long)d;
 }
 
 static int hex4(const char* p) {

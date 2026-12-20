@@ -59,6 +59,15 @@ static void load(int d) {
     if (hdr[0] == MAGIC && hdr[1] == n) memcpy(data_of(d), buf + 8, n);   // layout changed: start fresh
   }
   free(buf);
+  // a damaged file must not index past the arrays
+  if (M->ov.nproblems > MAX_PROBLEMS) M->ov.nproblems = 0;
+  if (M->ov.nspark > SPARK) M->ov.nspark = 0;
+  if (M->ov.narea > SPARK) M->ov.narea = 0;
+  if (M->ov.npkts > 24) M->ov.npkts = 0;
+  if (M->near.n > NEAR_MAX) M->near.n = 0;
+  if (M->heard.nobs > HEARD_OBS) M->heard.nobs = 0;
+  if (M->heard.nrelays > HEARD_RELAYS) M->heard.nrelays = 0;
+  if (M->reach.nbest > 3) M->reach.nbest = 0;
 }
 
 static bool clock_ok() { return mesh_api::now() > 1700000000u; }
@@ -84,6 +93,7 @@ static bool position(float& lat, float& lon) {
 
 enum View { V_OVERVIEW, V_ALERTS, V_HEARD, V_NEAR, V_REACH };
 static View g_view = V_OVERVIEW;
+static View g_resume = V_OVERVIEW;   // view to show when we come back from another app
 static lv_obj_t* g_root;        // non-null while our screen is shown
 static lv_obj_t* g_fresh;       // header label with the data age
 static lv_timer_t* g_timer;
@@ -110,7 +120,7 @@ static void finish(int d, int err) {
 
 static void announce_alerts() {
   int i = take_new_critical(M->ov);
-  if (i >= 0 && g_view != V_ALERTS) {
+  if (i >= 0 && !(g_root && g_view == V_ALERTS)) {   // g_view outlives the screen
     char t[160];
     snprintf(t, sizeof t, "Alerte réseau : %s", M->ov.problems[i].title);
     ui::toast(t, ui::Toast::Error);
@@ -148,10 +158,12 @@ static void ov_step(int step) {
 
 // Nearby: pages of the region's repeaters, merged into the nearest 20 around my position.
 static Nearby* g_near_scratch;
+static long g_near_offset;   // offset of the page in flight
 static void near_page(long offset);
 static void on_near(const net::Response& r, void*) {
   long next = r.status == 200 ? parse_nodes_page(r.body.data(), r.body.size(), g_near_scratch->lat, g_near_scratch->lon, *g_near_scratch) : -2;
-  if (next > 0 && next < 5000) { near_page(next); return; }
+  if (next > g_near_offset && next < 5000) { near_page(next); return; }   // must advance, or a bad answer loops forever
+  if (next >= 0) next = -2;
   if (next == -1) M->near = *g_near_scratch;
   free(g_near_scratch);
   g_near_scratch = nullptr;
@@ -161,6 +173,7 @@ static void on_near(const net::Response& r, void*) {
   tick(false);
 }
 static void near_page(long offset) {
+  g_near_offset = offset;
   char path[64], u[128];
   snprintf(path, sizeof path, "nodes?region=true&limit=200&offset=%ld", offset);
   url(u, sizeof u, path);
@@ -406,7 +419,7 @@ static void retry_cb(lv_event_t*) {
   if (net::state() == net::State::Online) start(d);
   render();
 }
-static void wifi_cb(lv_event_t*) { ui::open("settings"); }
+static void wifi_cb(lv_event_t*) { g_resume = g_view; ui::open("settings"); }
 
 // When there is nothing cached for d: loading, offline or error. Returns true if it drew one.
 static bool no_data(lv_obj_t* col, int d) {
@@ -614,7 +627,7 @@ static void build_heard(lv_obj_t* col) {
   ui::section(col, "CAPTÉ PAR");
   for (int i = 0; i < h.nobs; i++) {
     const HeardBy& o = h.obs[i];
-    char snr[16] = "";
+    char snr[40] = "";
     if (!isnan(o.best_snr)) { fmt_dec(v, sizeof v, o.best_snr, 1); snprintf(snr, sizeof snr, " · SNR %s dB", v); }
     if (o.min_hops == 0) snprintf(s, sizeof s, "En direct%s", snr);
     else snprintf(s, sizeof s, "Via %d relais%s", o.min_hops, snr);
@@ -642,6 +655,7 @@ static void map_cb(lv_event_t* e) {
   const Repeater* r = (const Repeater*)lv_event_get_user_data(e);
   char arg[48];
   snprintf(arg, sizeof arg, "at:%.5f,%.5f", r->lat, r->lon);
+  g_resume = g_view;
   ui::open("map", arg);
 }
 
@@ -805,7 +819,8 @@ static void create(lv_obj_t* root) {
   g_root = root;
   const char* arg = ui::open_arg();
   g_view = !strcmp(arg, "alerts") ? V_ALERTS : !strcmp(arg, "heard") ? V_HEARD : !strcmp(arg, "near") ? V_NEAR
-         : !strcmp(arg, "reach") ? V_REACH : V_OVERVIEW;
+         : !strcmp(arg, "reach") ? V_REACH : g_resume;
+  g_resume = V_OVERVIEW;
   g_return_focus = 0;
   if (!M) { ui::empty_state(ui::column(root), LV_SYMBOL_WARNING, "Mémoire insuffisante", "Redémarrez l’appareil."); return; }
   if (g_view == V_ALERTS) { ack_all(M->ov); ui::set_badge("network", 0); }

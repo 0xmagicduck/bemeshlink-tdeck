@@ -144,14 +144,16 @@ bool parse_heard(const char* body, size_t n, Heard& h) {
   uint32_t hashes[256], ids[64];
   for (jr::V it; jr::next(items, it);) {
     h.receptions++;
-    uint32_t ts = (uint32_t)jr::num(jr::get(it, "ts"), 0);
+    double tsd = jr::num(jr::get(it, "ts"), 0);
+    uint32_t ts = tsd > 0 && tsd < 4294967295.0 ? (uint32_t)tsd : 0;   // the cast is undefined out of range
     if (ts > h.last) h.last = ts;
     jr::V hash = jr::get(it, "hash");
     uint32_t hk = hash ? fnv(hash.p, hash.e - hash.p) : 0;
     bool seen = false;
     for (int i = 0; i < h.adverts && !seen; i++) seen = hashes[i] == hk;
     if (!seen && h.adverts < 256) hashes[h.adverts++] = hk;
-    int hops = (int)jr::integer(jr::get(it, "hops"), 255);
+    long hops = jr::integer(jr::get(it, "hops"), 255);
+    if (hops < 0 || hops > 255) hops = 255;
     float snr = fnum(jr::get(it, "snr"));
     // who heard it
     jr::V ob = jr::get(it, "observer");
@@ -321,7 +323,8 @@ void fmt_int(char* out, size_t n, long v) {
 }
 
 void fmt_km(char* out, size_t n, float km) {
-  if (km < 1) snprintf(out, n, "%d m", (int)(km * 100 + 0.5f) * 10);
+  if (!(km >= 0 && km < 1e6f)) snprintf(out, n, "–");   // NaN (a null from the server) or absurd
+  else if (km < 1) snprintf(out, n, "%d m", (int)(km * 100 + 0.5f) * 10);
   else if (km < 10) { fmt_dec(out, n, km, 1); strncat(out, " km", n - strlen(out) - 1); }
   else snprintf(out, n, "%d km", (int)(km + 0.5f));
 }

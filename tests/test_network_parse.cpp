@@ -25,6 +25,18 @@ static std::string fixture(const char* name) {
   return s;
 }
 
+// Hostile numbers from the network: out-of-range casts are undefined, so they must be clamped.
+static void test_hostile_numbers() {
+  const char* doc = "{\"a\": 1e300, \"b\": -1e300}";
+  jr::V r = jr::parse(doc, strlen(doc));
+  assert(jr::integer(jr::get(r, "a"), 0) == 2147483647L);
+  assert(jr::integer(jr::get(r, "b"), 0) < 0);
+  const char* heard = "{\"data\": {\"items\": [{\"ts\": -5, \"hops\": -3, \"observer\": \"ab\"}, {\"ts\": 1e30, \"hops\": 1e30, \"observer\": \"ab\"}]}}";
+  Heard h = {};
+  assert(parse_heard(heard, strlen(heard), h));
+  assert(h.last == 0 && h.nobs == 1 && h.obs[0].min_hops == 255);
+}
+
 static void test_reader() {
   const char* doc = " {\"a\": [1, 2.5, -3e2, null], \"b\": {\"c\": \"x\\\"y\\u00e9\\ud83d\\ude00\"}, \"d\": true} ";
   jr::V r = jr::parse(doc, strlen(doc));
@@ -136,6 +148,7 @@ static void test_format() {
   fmt_km(s, sizeof s, 0.853f); assert(!strcmp(s, "850 m"));
   fmt_km(s, sizeof s, 2.44f); assert(!strcmp(s, "2,4 km"));
   fmt_km(s, sizeof s, 12.6f); assert(!strcmp(s, "13 km"));
+  fmt_km(s, sizeof s, NAN); assert(!strcmp(s, "–"));
   fmt_dec(s, sizeof s, 8.25f, 1); assert(!strcmp(s, "8,2") || !strcmp(s, "8,3"));
   assert(!strcmp(bearing_fr(50.85f, 4.35f, 50.90f, 4.35f), "N"));
   assert(!strcmp(bearing_fr(50.85f, 4.35f, 50.80f, 4.30f), "SO"));
@@ -152,6 +165,7 @@ static void test_format() {
 
 int main() {
   test_reader();
+  test_hostile_numbers();
   test_summary();
   test_score_traffic();
   test_nodes();
