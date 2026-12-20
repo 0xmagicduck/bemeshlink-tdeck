@@ -1,0 +1,3 @@
+shift-base:lib/ed25519/fe.c
+shift-base:lib/ed25519/sc.c
+shift-base:lib/ed25519/ge.c
