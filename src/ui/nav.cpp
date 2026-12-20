@@ -135,7 +135,13 @@ static void show(App* app, bool forward) {
   lv_screen_load_anim(scr, forward ? LV_SCR_LOAD_ANIM_MOVE_LEFT : LV_SCR_LOAD_ANIM_MOVE_RIGHT, 160, 0, true);
 }
 
-void open(const char* id) {
+static char g_arg[96];
+const char* open_arg() { return g_arg; }
+
+void open(const char* id) { open(id, nullptr); }
+
+void open(const char* id, const char* arg) {
+  snprintf(g_arg, sizeof g_arg, "%s", arg ? arg : "");
   App* a = find_app(id);
   if (!a || g_depth >= (int)(sizeof g_stack / sizeof g_stack[0])) return;
   App* cur = current();
@@ -151,6 +157,7 @@ void back() {
   if (cur->on_back && cur->on_back()) return;
   if (cur->destroy) cur->destroy();
   g_depth--;
+  g_arg[0] = 0;
   show(current(), false);
 }
 
