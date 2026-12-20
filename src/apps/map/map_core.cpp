@@ -296,7 +296,8 @@ static bool parse_node(J& j, Node& n) {
       return false;
     }
   }
-  return has_lat && has_lon && !(n.lat == 0 && n.lon == 0);
+  // network data: a NaN or out-of-range position would poison the Mercator maths
+  return has_lat && has_lon && n.lat >= -90 && n.lat <= 90 && n.lon >= -180 && n.lon <= 180 && !(n.lat == 0 && n.lon == 0);
 }
 
 int parse_nodes(const char* json, size_t len, Node* out, int max, int& next_offset) {
@@ -380,7 +381,8 @@ int parse_manifest(const char* json, size_t len, Region* out, int max) {
           return count;
         }
       }
-      if (r.id[0] && count < max) out[count++] = r;
+      bool box_ok = r.west >= -180 && r.east <= 180 && r.west < r.east && r.south >= -85 && r.north <= 85 && r.south < r.north;
+      if (r.id[0] && box_ok && r.minz >= MIN_Z && r.minz <= r.maxz && count < max) out[count++] = r;
     }
   }
   return count;

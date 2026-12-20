@@ -75,9 +75,9 @@ void load_regions(const char* json, size_t len) {
 
 void load_cached_manifest() {
   int64_t size = storage::size(MANIFEST);
-  char* buf = size > 0 && size < 65536 ? (char*)malloc(size) : nullptr;
+  char* buf = size > 0 && size < 65536 ? (char*)malloc(size + 1) : nullptr;
   uint32_t got = 0;
-  if (buf && storage::read_at(MANIFEST, 0, buf, size, got)) load_regions(buf, got);
+  if (buf && storage::read_at(MANIFEST, 0, buf, size, got)) { buf[got] = 0; load_regions(buf, got); }   // strtod needs a stop
   else load_regions(nullptr, 0);
   free(buf);
 }
@@ -201,7 +201,11 @@ void remove_confirmed(bool yes, void*) {
   g_remove_job = job_for(r, zmin, zmax);
   g_remove_cursor = 0;
   g_removing = true;
-  char key[16];
+  char key[16], bb[64];
+  snprintf(key, sizeof key, "mapbb_%.9s", r.id);   // the box it was downloaded with (finish() in map_download)
+  maptiles::Job& j = g_remove_job;
+  if (settings::get_str(key, bb, sizeof bb)) sscanf(bb, "%f|%f|%f|%f", &j.west, &j.south, &j.east, &j.north);
+  settings::erase(key);
   snprintf(key, sizeof key, "mapok_%.9s", r.id);
   settings::erase(key);
   g_view = View::List;

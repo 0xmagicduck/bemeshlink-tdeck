@@ -35,6 +35,7 @@ struct Writer {
   uint32_t pos = 0;
   char path[64] = "";
   void* file = nullptr;
+  const char* tmp = ".part";   // suffix while writing; two writers on one bundle must differ
   bool active() const { return path[0] != 0; }
 };
 void writer_start(Writer& w, const char* path, const std::string& body);

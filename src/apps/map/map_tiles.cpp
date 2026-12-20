@@ -157,6 +157,7 @@ static void on_fetch(const net::Response& r, void* ctx) {
     if (storage::mounted()) {
       char path[64];
       bundle_path(path, sizeof path, z, bx, by);
+      g_writer.tmp = ".view";   // not ".part": a pack download may be writing the same bundle
       writer_start(g_writer, path, r.body);
     }
     for (auto& s : g_slot)
@@ -215,7 +216,7 @@ static bool start_load(int i) {
         g_cap = len;
       }
       memcpy(g_buf, m + off, len);
-      if (!qoi_begin(g_qoi, g_buf, len)) continue;
+      if (!qoi_begin(g_qoi, g_buf, len) || g_qoi.w != TILE || g_qoi.h != TILE) continue;   // network data: never overrun a slot
       g_ls = i; g_lz = s.z; g_lx = s.x; g_ly = s.y; g_up = d;
       s.st = State::Loading;
       g_stage = Stage::Decode;
@@ -339,7 +340,7 @@ void writer_abort(Writer& w) {
   if (w.file) {
     storage::close((storage::File*)w.file);
     char part[72];
-    snprintf(part, sizeof part, "%s.part", w.path);
+    snprintf(part, sizeof part, "%s%s", w.path, w.tmp);
     storage::remove(part);
   }
   w.file = nullptr;
@@ -350,7 +351,7 @@ void writer_abort(Writer& w) {
 int writer_step(Writer& w) {
   if (!w.active()) return 1;
   char part[72];
-  snprintf(part, sizeof part, "%s.part", w.path);
+  snprintf(part, sizeof part, "%s%s", w.path, w.tmp);
   if (!w.file) {
     w.file = storage::open(part, "w");
     if (!w.file) { writer_abort(w); return -1; }

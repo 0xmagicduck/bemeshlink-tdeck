@@ -24,6 +24,7 @@ static Writer g_w;
 static uint32_t g_retry_at;
 static int g_errors;
 static uint32_t g_gen;
+static uint32_t g_saved_at;
 static int g_cur_z;      // bundle being fetched or written
 static uint32_t g_cur_bx, g_cur_by;
 
@@ -42,6 +43,13 @@ static void save() {
   snprintf(s, sizeof s, "%s|%s|%.5f|%.5f|%.5f|%.5f|%d|%d|%d|%u|%u|%d", g_job.id, g_job.name, g_job.west, g_job.south,
            g_job.east, g_job.north, g_job.zmin, g_job.zmax, g_z, (unsigned)g_i, (unsigned)g_p.done, g_p.paused);
   settings::set_str("map_dl", s);
+  g_saved_at = sys::millis();
+}
+
+// Progress only, at most every 30 s: each NVS write wears flash and a page erase stalls the loop.
+// After a reboot the job re-walks a few bundles it already has, which it skips quickly.
+static void save_progress() {
+  if (sys::millis() - g_saved_at >= 30000) save();
 }
 
 static void set_activity() { on_progress(g_p); }
@@ -132,6 +140,11 @@ static void finish() {
   char key[16];
   snprintf(key, sizeof key, "mapok_%.9s", g_job.id);
   settings::set_int(key, g_job.zmin << 8 | g_job.zmax);
+  // and its box: "Autour de moi" moves with me, so deleting it later must use the box it was saved with
+  char bb[64];
+  snprintf(key, sizeof key, "mapbb_%.9s", g_job.id);
+  snprintf(bb, sizeof bb, "%.5f|%.5f|%.5f|%.5f", g_job.west, g_job.south, g_job.east, g_job.north);
+  settings::set_str(key, bb);
   save();
   set_activity();
 }
@@ -148,7 +161,7 @@ static void on_answer(const net::Response& r, void* ctx) {
   } else if (r.status == 404) {
     g_p.missing++;   // not rendered for this place (outside the packs): skip it
     advance();
-    save();
+    save_progress();
     set_activity();
   } else {
     // offline, timeout, server trouble or a damaged answer: back off, then retry the same bundle
@@ -166,7 +179,7 @@ void dl_loop() {
     if (r > 0) {
       g_p.bytes += size;
       advance();
-      save();
+      save_progress();
       set_activity();
     } else if (r < 0) {
       g_p.waiting = true;   // card full or removed: wait and retry
@@ -199,7 +212,7 @@ void dl_loop() {
     net::request("GET", url, std::string(), nullptr, on_answer, (void*)(uintptr_t)g_gen);
     return;
   }
-  save();
+  save_progress();
   set_activity();
 }
 

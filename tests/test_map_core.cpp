@@ -141,6 +141,9 @@ static void nodes() {
   // truncated JSON: no crash, keeps what it read
   n = parse_nodes(page, 60, out, 200, next);
   assert(n == 0);
+  // out-of-range positions from the network are dropped
+  const char* bad = "{\"data\":{\"items\":[{\"name\":\"x\",\"lat\":1e39,\"lon\":4},{\"name\":\"y\",\"lat\":50,\"lon\":-400}]}}";
+  assert(parse_nodes(bad, strlen(bad), out, 200, next) == 0);
 }
 
 static void manifest() {
@@ -150,6 +153,12 @@ static void manifest() {
   assert(n == 4 && !strcmp(r[0].id, "bruxelles") && !strcmp(r[0].name, "Bruxelles"));
   assert(r[0].minz == 10 && r[0].maxz == 16 && r[0].zoom[16].bundles == 169 && r[0].zoom[16].kbytes > 1000);
   assert(fabsf(r[3].west - 2.54f) < 1e-4 && fabsf(r[3].north - 51.51f) < 1e-4);
+  // an inverted box or a zoom range below MIN_Z is skipped
+  const char* bad = "{\"regions\":[{\"id\":\"a\",\"bbox\":[5,50,4,51],\"minzoom\":8,\"maxzoom\":12},"
+                    "{\"id\":\"b\",\"bbox\":[4,50,5,51],\"minzoom\":0,\"maxzoom\":12},"
+                    "{\"id\":\"c\",\"bbox\":[4,50,5,51],\"minzoom\":8,\"maxzoom\":12}]}";
+  n = parse_manifest(bad, strlen(bad), r, 8);
+  assert(n == 1 && !strcmp(r[0].id, "c"));
 }
 
 int main() {

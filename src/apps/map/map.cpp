@@ -1071,6 +1071,7 @@ void destroy() {
   if (g_map) {
     lv_draw_buf_t* snap = g_tiles_ok ? lv_snapshot_take(g_map, LV_COLOR_FORMAT_RGB565) : nullptr;
     lv_obj_remove_event_cb(g_map, draw_cb);
+    lv_obj_remove_event_cb(g_map, map_event);   // it reads g_map, null from here on
     if (snap) {
       lv_obj_t* img = lv_image_create(g_map);
       lv_image_set_src(img, snap);
