@@ -145,6 +145,7 @@ static lv_obj_t* make_bubble(lv_obj_t* parent, const Msg& m, bool cont) {
                         own ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START);
   lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_remove_flag(wrap, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(wrap, LV_OBJ_FLAG_OVERFLOW_VISIBLE);   // the focus ring draws outside the bubble
   lv_obj_set_user_data(wrap, (void*)(uintptr_t)m.id);
 
   lv_obj_t* b = lv_obj_create(wrap);
@@ -211,7 +212,7 @@ static lv_obj_t* make_bubble(lv_obj_t* parent, const Msg& m, bool cont) {
   lv_color_t mc;
   meta_text(m, meta, sizeof meta, mc, own);
   lv_obj_t* ml = small(b, meta, mc);
-  if (own) {   // the time sits bottom-right: stretch it to the bubble once the bubble has its size
+  if (own && !failed) {   // the time sits bottom-right: stretch it to the bubble once the bubble has its size
     lv_obj_set_style_text_align(ml, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_add_event_cb(b, [](lv_event_t* e) {
       lv_obj_t* bb = (lv_obj_t*)lv_event_get_current_target(e);
@@ -308,17 +309,19 @@ static void make_more() {
   lv_obj_set_size(g_more, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(g_more, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(g_more, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_add_flag(g_more, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_t* b = ui::button(g_more, "Messages précédents", false, more_cb, nullptr);
   lv_obj_set_height(b, 28);
-  lv_obj_move_to_index(g_more, 0);
+  lv_obj_move_to_index(g_more, 1);   // after the spacer
 }
 
 static void more_cb(lv_event_t*) {
   int old_from = g_from;
   g_from = old_from > PAGE ? old_from - PAGE : 0;
-  lv_obj_t* first = lv_obj_get_child(g_scroll, 1);   // first item after the button
+  int32_t at = lv_obj_get_index(g_more) + 1;
+  lv_obj_t* first = lv_obj_get_child(g_scroll, at);   // first item after the button
   // the separator in front of the old first message is redrawn with the page
-  if (first && !lv_obj_get_user_data(first)) { lv_obj_delete(first); first = lv_obj_get_child(g_scroll, 1); }
+  if (first && !lv_obj_get_user_data(first)) { lv_obj_delete(first); first = lv_obj_get_child(g_scroll, at); }
   render_page(g_from, old_from, first);
   make_more();
   regroup();
@@ -397,6 +400,7 @@ static lv_obj_t* emoji_grid(lv_obj_t* parent, int count, lv_event_cb_t cb) {
   lv_obj_remove_style_all(grid);
   lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_add_flag(grid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_style_pad_gap(grid, 4, 0);
   lv_obj_t* first = nullptr;
   for (int i = 0; i < count; i++) {
@@ -555,6 +559,7 @@ static void open_actions(uint32_t id) {
   lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_t* first = nullptr;
   for (const char* e : REACT) {
     lv_obj_t* b = lv_button_create(row);
@@ -632,6 +637,11 @@ void build_chat(lv_obj_t* root) {
   lv_obj_set_scrollbar_mode(g_scroll, LV_SCROLLBAR_MODE_ACTIVE);
   lv_obj_set_scroll_dir(g_scroll, LV_DIR_VER);
 
+  lv_obj_t* spacer = lv_obj_create(g_scroll);   // grows when the chat is short: messages sit on the composer
+  lv_obj_remove_style_all(spacer);
+  lv_obj_set_width(spacer, 1);
+  lv_obj_set_flex_grow(spacer, g_n ? 1 : 0);   // an empty chat keeps its empty state near the top
+  lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
   g_from = g_n > PAGE ? g_n - PAGE : 0;
   if (g_n == 0) g_empty = make_empty();
   render_page(g_from, g_n, nullptr);
@@ -650,9 +660,7 @@ void build_chat(lv_obj_t* root) {
   lv_obj_set_flex_align(g_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
 
   g_ta = ui::textarea(g_bar, "", false);
-  char ph[48];
-  snprintf(ph, sizeof ph, g_channel ? "Message sur %s" : "Message à %s", g_conv->name);
-  lv_textarea_set_placeholder_text(g_ta, ph);
+  lv_textarea_set_placeholder_text(g_ta, "Écrire un message");   // the header says where it goes
   lv_obj_set_width(g_ta, 10);
   lv_obj_set_flex_grow(g_ta, 1);
   lv_obj_set_height(g_ta, LV_SIZE_CONTENT);
@@ -682,7 +690,7 @@ void chat_add(const Msg& m) {
   if (!g_msgs || !g_scroll) return;
   if (g_n == CAP) { memmove(g_msgs, g_msgs + 1, sizeof(Msg) * (CAP - 1)); g_n--; if (g_from) g_from--; }
   g_msgs[g_n++] = m;
-  if (g_empty) { lv_obj_delete(g_empty); g_empty = nullptr; }
+  if (g_empty) { lv_obj_delete(g_empty); g_empty = nullptr; lv_obj_set_flex_grow(lv_obj_get_child(g_scroll, 0), 1); }
   bool at_bottom = lv_obj_get_scroll_bottom(g_scroll) < 24;
   if (g_n == 1 || !same_day(g_msgs[g_n - 2].ts, m.ts)) day_sep(g_scroll, m.ts);
   make_bubble(g_scroll, m, continues(g_n - 1));

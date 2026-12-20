@@ -27,7 +27,7 @@ static void seed() {
 
   Conv* bx = add_channel("#brussels");
   add_message(bx, 0, now - 5400, 3, 22, "Tom Leuven", "Quelqu'un capte le relais de Flagey ce matin ?");
-  add_message(bx, 0, now - 5100, 2, 30, "Marie (Ixelles)", "@[Tom Leuven]\n>Quelqu'un ..\nOui, 2 sauts depuis Ixelles, -98 dBm");
+  add_message(bx, 0, now - 5100, 2, 30, "Marie (Ixelles)", "@[Tom Leuven]\n>Quelqu'un ..\nOui, 2 sauts depuis Ixelles, SNR 7 dB");
   add_message(bx, F_OUT, now - 4800, 0xFF, 0, me, "Ici aussi, direct depuis le centre");
   msg::build_reaction(wire, sizeof wire, true, "\U0001F44D", me, "Ici aussi, direct depuis le centre", now - 4800);
   add_reaction(bx, false, "Marie (Ixelles)", wire);
