@@ -254,6 +254,7 @@ void on_ping(lv_event_t*) {
   char m[64];
   if (r > 0) snprintf(m, sizeof m, "Encore %d s avant le prochain ping.", r);
   else if (!wds::fix_ok(wds::fix())) snprintf(m, sizeof m, "Pas encore de position GPS.");
+  else if (wds::phase() == wds::Phase::Privacy) snprintf(m, sizeof m, "Pas de ping dans la zone privée.");
   else snprintf(m, sizeof m, "Un ping est déjà en cours.");
   ui::toast(m, ui::Toast::Warn);
 }

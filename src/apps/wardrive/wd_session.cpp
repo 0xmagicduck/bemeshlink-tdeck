@@ -44,7 +44,7 @@ uint32_t g_changes;
 Result g_live;
 wd::Where g_where;
 uint32_t g_until, g_tag;
-uint8_t g_sent[64];
+uint8_t g_sent[184];   // MAX_PACKET_PAYLOAD: a 31-character node name makes a 67-byte ping
 int g_sent_len;
 
 Result* g_hist;   // ring in PSRAM
@@ -59,7 +59,7 @@ int g_nrx;
 uint32_t g_rx_since;
 
 uint32_t g_qhead, g_qtail, g_items, g_uploaded, g_lost, g_tail_bytes, g_tail_opened, g_next_try;
-int g_tail_items, g_failures, g_last_status, g_inflight_items;
+int g_tail_items, g_failures, g_last_status, g_inflight_items, g_inflight_lines;
 bool g_inflight;
 uint32_t g_trail_rows;
 
@@ -160,6 +160,10 @@ void q_boot() {
     seg_path(i, path);
     if (!sys::file_read(path, buf, SEG_BYTES + 1024, len)) len = 0;
     int n = count_lines(buf, len);
+    if (i == g_qtail && len && buf[len - 1] != '\n' && sys::file_append(path, "\n", 1)) {
+      n++;   // a torn last line (power cut mid-append): end it so the next append starts a clean line
+      len++;
+    }
     g_items += n;
     if (i == g_qtail) { g_tail_items = n; g_tail_bytes = len; }
   }
@@ -178,18 +182,18 @@ void drop_head() {
 void on_reply(const net::Response& r, void*) {
   g_inflight = false;
   g_last_status = r.status;
-  int n = g_inflight_items;
+  int n = g_inflight_items, lines = g_inflight_lines;   // lines: what g_items counted, torn ones included
   if (r.status >= 200 && r.status < 300) {
     int got = wd::parse_upload_reply(r.body.c_str());
     g_uploaded += got >= 0 ? (uint32_t)got : (uint32_t)n;
-    g_items = g_items > (uint32_t)n ? g_items - n : 0;
+    g_items = g_items > (uint32_t)lines ? g_items - lines : 0;
     drop_head();
     g_failures = 0;
     g_next_try = 0;   // more sealed segments go at once
   } else if (r.status == 400 || r.status == 413 || r.status == 422) {
     // malformed for this server: retrying would never succeed (the server's own client drops these too)
     g_lost += n;
-    g_items = g_items > (uint32_t)n ? g_items - n : 0;
+    g_items = g_items > (uint32_t)lines ? g_items - lines : 0;
     drop_head();
   } else {
     // offline, rate limited, server down or key refused: keep the batch and try again later
@@ -219,11 +223,13 @@ bool send_head() {
     return false;
   }
   std::string payload(body, blen);
+  int lines = count_lines(buf, len);
   free(buf); free(body);
   char url[160];
   snprintf(url, sizeof url, "%s/api/v1/wardrive", net::api_base());
   g_inflight = true;
   g_inflight_items = items;
+  g_inflight_lines = lines;
   net::request("POST", url, payload, "application/json", on_reply, nullptr, API_KEY);
   changed();
   return true;
@@ -294,7 +300,7 @@ void note_repeater(const char* id) {
 // ---------------------------------------------------------------- passive hearings
 void rx_note(const char* id, float snr) {
   gps::Fix f = wd_mesh::fix();
-  if (!fix_ok(f)) return;
+  if (!fix_ok(f) || wd::in_privacy_zone(sched_config(), f.lat, f.lon)) return;   // RX items carry the position too
   for (int i = 0; i < g_nrx; i++) {
     if (strcmp(g_rx[i].id, id)) continue;
     if (snr > g_rx[i].snr) { g_rx[i].snr = snr; g_rx[i].w = where_of(f); }
@@ -522,7 +528,7 @@ void stop() {
 int ping_now() {
   if (!g_running || g_phase == Phase::Pinging || g_phase == Phase::Discovering) return -1;
   gps::Fix f = wd_mesh::fix();
-  if (!fix_ok(f)) return -1;
+  if (!fix_ok(f) || wd::in_privacy_zone(sched_config(), f.lat, f.lon)) return -1;
   uint32_t since = now_ms() / 1000 - g_sched.at_s;
   if (g_sched.pinged && since < MANUAL_GAP_S) return MANUAL_GAP_S - since;
   return begin_ping(true, f) ? 0 : -1;

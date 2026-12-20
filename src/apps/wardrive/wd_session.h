@@ -51,7 +51,8 @@ void loop();
 bool running();
 void start();                       // a new session: counters and trail start over
 void stop();
-// Manual ping: 0 = sent, > 0 = seconds to wait, -1 = not now (no session, no fix or a ping in progress).
+// Manual ping: 0 = sent, > 0 = seconds to wait, -1 = not now (no session, no fix, in the
+// privacy zone or a ping in progress).
 int ping_now();
 Phase phase();
 wd::Verdict verdict();              // the scheduler's last decision, for the countdown
