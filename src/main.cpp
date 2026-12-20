@@ -42,8 +42,7 @@ static void fatal(const char* what) {
 void setup() {
   Serial.begin(115200);
   for (uint32_t t = millis(); !Serial && millis() - t < 3000;) delay(10);  // let a USB host catch the first lines
-  board.begin();          // powers the peripherals (keyboard, radio, display)
-  Wire.begin(18, 8);
+  board.begin();          // powers the peripherals and starts I2C on PIN_BOARD_SDA/SCL
   delay(200);             // keyboard MCU boots after the power rail
 
   STAGE("radio");
