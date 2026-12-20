@@ -42,6 +42,28 @@ static File openWrite(FILESYSTEM* fs, const char* filename) {
 #endif
 }
 
+// Contacts and channels are rewritten whole. Writing in place loses them all when the device resets
+// mid-write (watchdog, flash, power cut), so write a side file and swap it in once it is complete.
+static File openWriteNew(FILESYSTEM* fs, const char* filename) {
+  char tmp[40];
+  snprintf(tmp, sizeof tmp, "%s.new", filename);
+  return openWrite(fs, tmp);
+}
+static void commitNew(FILESYSTEM* fs, const char* filename, bool complete) {
+  char tmp[40];
+  snprintf(tmp, sizeof tmp, "%s.new", filename);
+  if (!complete) { fs->remove(tmp); return; }
+  fs->remove(filename);       // SPIFFS rename refuses an existing target
+  fs->rename(tmp, filename);
+}
+// A reset between the remove and the rename above leaves only the complete side file.
+static File openReadCommitted(FILESYSTEM* fs, const char* filename) {
+  char tmp[40];
+  snprintf(tmp, sizeof tmp, "%s.new", filename);
+  if (!fs->exists(filename) && fs->exists(tmp)) fs->rename(tmp, filename);
+  return fs->open(filename, "r", false);
+}
+
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   static uint32_t _ContactsChannelsTotalBlocks = 0;
 #endif
@@ -257,7 +279,7 @@ bool DataStore::savePrefs(NodePrefs& _prefs) {
 }
 
 void DataStore::loadContacts(DataStoreHost* host) {
-File file = openRead(_getContactsChannelsFS(), "/contacts3");
+File file = openReadCommitted(_getContactsChannelsFS(), "/contacts3");
     if (file) {
       bool full = false;
       while (!full) {
@@ -288,7 +310,8 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
 }
 
 void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
-  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
+  File file = openWriteNew(_getContactsChannelsFS(), "/contacts3");
+  bool complete = true;
   if (file) {
     uint32_t idx = 0;
     ContactInfo c;
@@ -312,16 +335,17 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
       success = success && (file.write((uint8_t *)&c.gps_lat, 4) == 4);
       success = success && (file.write((uint8_t *)&c.gps_lon, 4) == 4);
 
-      if (!success) break; // write failed
+      if (!success) { complete = false; break; } // write failed
 
       idx++;  // advance to next contact
     }
     file.close();
+    commitNew(_getContactsChannelsFS(), "/contacts3", complete);
   }
 }
 
 void DataStore::loadChannels(DataStoreHost* host) {
-    File file = openRead(_getContactsChannelsFS(), "/channels2");
+    File file = openReadCommitted(_getContactsChannelsFS(), "/channels2");
     if (file) {
       bool full = false;
       uint8_t channel_idx = 0;
@@ -346,7 +370,8 @@ void DataStore::loadChannels(DataStoreHost* host) {
 }
 
 void DataStore::saveChannels(DataStoreHost* host) {
-  File file = openWrite(_getContactsChannelsFS(), "/channels2");
+  File file = openWriteNew(_getContactsChannelsFS(), "/channels2");
+  bool complete = true;
   if (file) {
     uint8_t channel_idx = 0;
     ChannelDetails ch;
@@ -358,10 +383,11 @@ void DataStore::saveChannels(DataStoreHost* host) {
       success = success && (file.write((uint8_t *)ch.name, 32) == 32);
       success = success && (file.write((uint8_t *)ch.channel.secret, 32) == 32);
 
-      if (!success) break; // write failed
+      if (!success) { complete = false; break; } // write failed
       channel_idx++;
     }
     file.close();
+    commitNew(_getContactsChannelsFS(), "/channels2", complete);
   }
 }
 
