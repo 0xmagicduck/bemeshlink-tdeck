@@ -1,0 +1,215 @@
+// Firmware updates on the ESP32-S3: a download task that streams into the inactive OTA slot (Update.h),
+// SHA-256 of the received bytes, Ed25519 manifest check, and the boot guard.
+//
+// The guard runs in initVariant(), which the Arduino core calls after NVS is up and before setup(): a
+// firmware that crashes anywhere in setup still has its boots counted. The ESP-IDF bootloader's own
+// rollback is not used: Arduino marks every new image valid at start (verifyRollbackLater() is false),
+// and the IDF scheme would go back after a single unconfirmed reset, a power cut included.
+#include <Arduino.h>
+#include <HTTPClient.h>
+#include <SHA256.h>
+#include <Update.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <ed_25519.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include "ota.h"
+#include "ota_pubkey.h"
+#include "power.h"
+#include "root_cas.h"
+#include "settings.h"
+#include "sys.h"
+
+namespace ota {
+
+// NVS keys (settings namespace "bml"), <= 15 chars.
+static const char* K_PEND = "ota_pend";    // 1 while the new image has not confirmed itself
+static const char* K_BOOTS = "ota_boots";
+static const char* K_EXP = "ota_exp";      // slot label of the update
+static const char* K_PREV = "ota_prev";    // slot label to go back to
+static const char* K_VER = "ota_ver";      // version of the update
+static const char* K_RES = "ota_res";      // Outcome to announce once
+
+static const uint32_t STALL_MS = 20000;   // no byte for this long: the transfer failed
+
+struct Job { char url[256]; char version[25]; uint32_t size; uint8_t sha[32]; };
+static Job g_job;
+static volatile Phase g_phase = Phase::Idle;
+static volatile Error g_error = Error::None;
+static volatile int g_http;
+static volatile uint32_t g_done, g_total;
+static volatile bool g_cancel;
+
+void begin() {}
+
+bool verify(const void* msg, size_t len, const uint8_t sig[64]) {
+  return ed25519_verify(sig, (const unsigned char*)msg, len, OTA_PUBKEY) == 1;
+}
+
+// Where HTTPClient::writeToStream() puts the body (it also undoes chunked transfer encoding): hashes
+// every byte and writes it to the update slot. Returning short stops the transfer.
+class Sink : public Stream {
+ public:
+  SHA256 sha;
+  Error error = Error::None;
+  size_t write(const uint8_t* b, size_t n) override {
+    if (g_cancel) { error = Error::Cancelled; return 0; }
+    if (g_done + n > g_job.size) { error = Error::Http; return 0; }   // longer than the signed size
+    sha.update(b, n);
+    if (Update.write((uint8_t*)b, n) != n) { error = Error::Flash; return 0; }
+    g_done += n;
+    return n;
+  }
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+};
+
+// Receives the image into the update slot; returns None once every byte is written and hashed.
+static Error receive(HTTPClient& http, uint8_t digest[32]) {
+  int code = http.GET();
+  g_http = code;
+  if (code <= 0) return Error::Network;
+  if (code != 200) return Error::Http;
+  int len = http.getSize();   // -1 when chunked
+  if (len >= 0 && (uint32_t)len != g_job.size) return Error::Http;   // not the file the manifest describes
+  if (!Update.begin(g_job.size, U_FLASH)) return Update.getError() == UPDATE_ERROR_SIZE ? Error::TooBig : Error::Flash;
+  Sink sink;
+  int got = http.writeToStream(&sink);
+  if (sink.error != Error::None) return sink.error;
+  if (got < 0 || g_done != g_job.size) return Error::Network;
+  sink.sha.finalize(digest, 32);
+  return Error::None;
+}
+
+static Error run() {
+  if (WiFi.status() != WL_CONNECTED) return Error::Offline;
+  // Never leave the boot pointing at a slot we are about to overwrite (an earlier, unrebooted update).
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  if (esp_ota_get_boot_partition() != running) esp_ota_set_boot_partition(running);
+  settings::set_int(K_PEND, 0);
+  const esp_partition_t* target = esp_ota_get_next_update_partition(nullptr);
+  if (!target) return Error::Flash;
+  if (g_job.size > target->size) return Error::TooBig;
+
+  WiFiClientSecure tls;
+  tls.setCACert(ROOT_CAS);
+  WiFiClient plain;
+  HTTPClient http;
+  http.setTimeout(STALL_MS);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setUserAgent("BeMeshLink-TDeck/" BML_VERSION);
+  bool https = strncmp(g_job.url, "https://", 8) == 0;
+  uint8_t digest[32];
+  Error e = (https ? http.begin(tls, g_job.url) : http.begin(plain, g_job.url)) ? receive(http, digest) : Error::Http;
+  http.end();
+  if (e != Error::None) { Update.abort(); return e; }
+
+  g_phase = Phase::Verifying;
+  if (memcmp(digest, g_job.sha, 32) != 0) { Update.abort(); return Error::Hash; }
+  // Arm the guard before switching: if power fails right after, the new image still boots guarded.
+  settings::set_int(K_BOOTS, 0);
+  settings::set_str(K_EXP, target->label);
+  settings::set_str(K_PREV, running->label);
+  settings::set_str(K_VER, g_job.version);
+  settings::set_int(K_RES, (int)Outcome::None);
+  settings::set_int(K_PEND, 1);
+  if (!Update.end()) {   // checks the image and makes it the boot slot
+    settings::set_int(K_PEND, 0);
+    return Error::Image;
+  }
+  return Error::None;
+}
+
+static void task(void*) {
+  Error e = run();
+  g_error = e;
+  g_phase = e == Error::None ? Phase::Ready : Phase::Failed;
+  vTaskDelete(nullptr);
+}
+
+bool start(const char* url, uint32_t size, const uint8_t sha256[32], const char* version) {
+  if (g_phase == Phase::Downloading || g_phase == Phase::Verifying) return false;
+  snprintf(g_job.url, sizeof g_job.url, "%s", url);
+  snprintf(g_job.version, sizeof g_job.version, "%s", version);
+  g_job.size = size;
+  memcpy(g_job.sha, sha256, 32);
+  g_done = 0;
+  g_total = size;
+  g_http = 0;
+  g_cancel = false;
+  g_error = Error::None;
+  g_phase = Phase::Downloading;
+  // Core 0 with the Wi-Fi stack; TLS needs the stack the net worker also has.
+  if (xTaskCreatePinnedToCore(task, "ota", 12288, nullptr, 1, nullptr, 0) != pdPASS) {
+    g_error = Error::Busy;
+    g_phase = Phase::Failed;
+    return false;
+  }
+  return true;
+}
+
+Progress progress() { return Progress{g_phase, g_error, g_http, g_done, g_total}; }
+void cancel() { g_cancel = true; }
+void clear() { if (g_phase == Phase::Failed) g_phase = Phase::Idle; }
+void restart() { power::reboot(); }
+
+bool power_ok(uint8_t min_pct, uint8_t* pct) {
+  uint8_t p = power::battery_percent();
+  if (pct) *pct = p;
+  return p >= min_pct || power::on_usb();
+}
+
+const char* running_version() { return sys::version(); }
+
+Outcome take_outcome(char* version, size_t len) {
+  Outcome o = (Outcome)settings::get_int(K_RES, 0);
+  if (o == Outcome::None) return o;
+  settings::get_str(K_VER, version, len);
+  settings::set_int(K_RES, 0);
+  return o;
+}
+
+bool unconfirmed() { return settings::get_int(K_PEND, 0) != 0; }
+
+void confirm() {
+  if (!unconfirmed()) return;
+  settings::set_int(K_PEND, 0);
+  settings::set_int(K_RES, (int)Outcome::Installed);
+}
+}  // namespace ota
+
+// Arduino core hook (weak in esp32-hal-misc.c): after nvs_flash_init, before setup().
+extern "C" void initVariant() {
+  using namespace ota;
+  guard::State s{};
+  s.pending = settings::get_int(K_PEND, 0) != 0;
+  if (!s.pending) return;
+  s.boots = (uint8_t)settings::get_int(K_BOOTS, 0);
+  settings::get_str(K_EXP, s.expected, sizeof s.expected);
+  settings::get_str(K_PREV, s.previous, sizeof s.previous);
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  switch (guard::on_boot(s, running->label)) {
+    case guard::Action::None:
+      break;
+    case guard::Action::Count:
+      settings::set_int(K_BOOTS, s.boots);
+      break;
+    case guard::Action::Abandon:
+      settings::set_int(K_PEND, 0);
+      if (strcmp(running->label, s.previous) == 0) settings::set_int(K_RES, (int)Outcome::RolledBack);
+      break;
+    case guard::Action::Rollback: {
+      settings::set_int(K_PEND, 0);
+      const esp_partition_t* prev = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, s.previous);
+      if (prev && esp_ota_set_boot_partition(prev) == ESP_OK) {
+        settings::set_int(K_RES, (int)Outcome::RolledBack);
+        esp_restart();
+      }
+      break;   // the previous image is gone or invalid: this one is all there is
+    }
+  }
+}

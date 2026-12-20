@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "device": "tdeck-plus",
+  "channel": "stable",
+  "version": "0.2.0",
+  "build": 200099,
+  "git": "4f2c9e1",
+  "date": "2026-12-18T09:30:00Z",
+  "url": "bemeshlink-tdeck-plus-0.2.0.bin",
+  "size": 2047693,
+  "sha256": "55955d7666aed696865b2073a9d2ba8b00307ea687b1d8c14a19e9a7eb8b3978",
+  "min_battery": 30,
+  "notes": "Messages : les réactions et les réponses s'affichent comme dans l'app MeshCore.\nCarte : les relais du réseau belge apparaissent hors ligne, avec leur état.\nRéseau : « Suis-je entendu ? » indique quels relais ont capté votre dernier message.\nBatterie : l'écran s'éteint plus vite quand le T-Deck est inactif.\nCorrections : le clavier ne répète plus certaines touches après la veille.",
+  "signature": "dde3b251ff748fc68e77be244a9a3ef769757322a519dac017c4b40e41c266be021e78e553ad6740594ae3d8b4f01ad993e44447397a0d2b18b7f41a81370e0c"
+}

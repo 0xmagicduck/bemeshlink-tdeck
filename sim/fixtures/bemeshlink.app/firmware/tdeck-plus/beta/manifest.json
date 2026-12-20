@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "device": "tdeck-plus",
+  "channel": "beta",
+  "version": "0.3.0-beta.1",
+  "build": 300001,
+  "git": "4f2c9e1",
+  "date": "2026-12-19T17:05:00Z",
+  "url": "bemeshlink-tdeck-plus-0.3.0-beta.1.bin",
+  "size": 2048001,
+  "sha256": "b8c3f4e97c3659742deeac32d4be65da2f6e45453d7d5d07d5be21e100bddc05",
+  "min_battery": 30,
+  "notes": "Version de test : merci de signaler tout souci sur bemeshlink.app/idees.\nWardrive : les points s'envoient par lots quand le Wi-Fi revient.\nMessages : brouillons conservés par conversation.",
+  "signature": "4f89dbb8685c09ad53b15b75a517fe89c99a911d6c1d34d86c30f2ae54f4876ab8e339953338accccc8ea9d5be03eea86bfd409b189d499b0298843fc104160b"
+}
