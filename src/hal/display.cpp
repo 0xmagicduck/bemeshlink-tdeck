@@ -1,0 +1,122 @@
+// ST7789 320x240 panel. It shares SPI pins 40/41/38 with the SX1262, so we drive it through the
+// same SPIClass as the radio (target.cpp) and every transfer happens on the main loop task.
+#include <Arduino.h>
+#include <SPI.h>
+#include <lvgl.h>
+#include "hal.h"
+#include "target.h"
+
+namespace hal {
+
+static constexpr int W = 320, H = 240;
+static constexpr uint32_t SPI_HZ = 40000000;
+static constexpr int BUF_LINES = 40;
+static const SPISettings kSpi(SPI_HZ, MSBFIRST, SPI_MODE0);
+
+static void cmd(uint8_t c, const uint8_t* data = nullptr, size_t n = 0) {
+  shared_spi.beginTransaction(kSpi);
+  digitalWrite(PIN_TFT_CS, LOW);
+  digitalWrite(PIN_TFT_DC, LOW);
+  shared_spi.write(c);
+  if (n) {
+    digitalWrite(PIN_TFT_DC, HIGH);
+    shared_spi.writeBytes(data, n);
+  }
+  digitalWrite(PIN_TFT_CS, HIGH);
+  shared_spi.endTransaction();
+}
+
+static void set_window(int x1, int y1, int x2, int y2) {
+  uint8_t ca[4] = {(uint8_t)(x1 >> 8), (uint8_t)x1, (uint8_t)(x2 >> 8), (uint8_t)x2};
+  uint8_t ra[4] = {(uint8_t)(y1 >> 8), (uint8_t)y1, (uint8_t)(y2 >> 8), (uint8_t)y2};
+  cmd(0x2A, ca, 4);
+  cmd(0x2B, ra, 4);
+}
+
+static uint16_t* g_shadow;   // copy of the panel in PSRAM, for console screenshots
+const uint16_t* framebuffer() { return g_shadow; }
+
+static void flush_cb(lv_display_t* disp, const lv_area_t* a, uint8_t* px) {
+  int w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
+  if (g_shadow)
+    for (int y = 0; y < h; y++) memcpy(&g_shadow[(a->y1 + y) * W + a->x1], px + y * w * 2, w * 2);
+  set_window(a->x1, a->y1, a->x2, a->y2);
+  shared_spi.beginTransaction(kSpi);
+  digitalWrite(PIN_TFT_CS, LOW);
+  digitalWrite(PIN_TFT_DC, LOW);
+  shared_spi.write(0x2C);
+  digitalWrite(PIN_TFT_DC, HIGH);
+  shared_spi.writePixels(px, w * h * 2);   // swaps to the panel's big-endian RGB565
+  digitalWrite(PIN_TFT_CS, HIGH);
+  shared_spi.endTransaction();
+  lv_display_flush_ready(disp);
+}
+
+static uint8_t g_level = 0;
+
+void backlight(uint8_t value) {
+  // The backlight driver counts pulses on its enable pin: 16 steps, each pulse dims one step.
+  const uint8_t steps = 16;
+  if (value > steps) value = steps;
+  if (value == 0) {
+    digitalWrite(PIN_TFT_BL, LOW);
+    delay(3);
+    g_level = 0;
+    return;
+  }
+  if (g_level == 0) {
+    digitalWrite(PIN_TFT_BL, HIGH);
+    g_level = steps;
+    delayMicroseconds(30);
+  }
+  int from = steps - g_level, to = steps - value;
+  int num = (steps + to - from) % steps;
+  for (int i = 0; i < num; i++) {
+    digitalWrite(PIN_TFT_BL, LOW);
+    digitalWrite(PIN_TFT_BL, HIGH);
+  }
+  g_level = value;
+}
+
+void display_begin() {
+  pinMode(PIN_TFT_CS, OUTPUT);
+  digitalWrite(PIN_TFT_CS, HIGH);
+  pinMode(PIN_TFT_DC, OUTPUT);
+  pinMode(PIN_TFT_BL, OUTPUT);
+  pinMode(39, OUTPUT);           // SD card chip select: keep it off the bus
+  digitalWrite(39, HIGH);
+
+  cmd(0x01); delay(120);         // software reset
+  cmd(0x11); delay(120);         // sleep out
+  const uint8_t colmod = 0x55;   // 16 bit/pixel
+  cmd(0x3A, &colmod, 1);
+  const uint8_t madctl = 0x60;   // MX|MV: landscape, connector on the left as on the T-Deck
+  cmd(0x36, &madctl, 1);
+  cmd(0x21);                     // inversion on (IPS panel)
+  cmd(0x13);                     // normal display
+  // Clear to black before the backlight comes on.
+  set_window(0, 0, W - 1, H - 1);
+  static uint16_t black[W];
+  memset(black, 0, sizeof black);
+  shared_spi.beginTransaction(kSpi);
+  digitalWrite(PIN_TFT_CS, LOW);
+  digitalWrite(PIN_TFT_DC, LOW);
+  shared_spi.write(0x2C);
+  digitalWrite(PIN_TFT_DC, HIGH);
+  for (int y = 0; y < H; y++) shared_spi.writeBytes((uint8_t*)black, sizeof black);
+  digitalWrite(PIN_TFT_CS, HIGH);
+  shared_spi.endTransaction();
+  cmd(0x29);                     // display on
+
+  g_shadow = (uint16_t*)heap_caps_calloc(W * H, 2, MALLOC_CAP_SPIRAM);
+  lv_init();
+  lv_tick_set_cb([]() -> uint32_t { return millis(); });
+  lv_display_t* d = lv_display_create(W, H);
+  lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
+  size_t bytes = W * BUF_LINES * 2;
+  void* b1 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  void* b2 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  lv_display_set_buffers(d, b1, b2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  lv_display_set_flush_cb(d, flush_cb);
+}
+}  // namespace hal

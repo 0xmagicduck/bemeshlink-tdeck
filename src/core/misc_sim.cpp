@@ -1,0 +1,75 @@
+// Simulator stand-ins for gps, power, settings and sys.
+#include "gps.h"
+#include "power.h"
+#include "settings.h"
+#include "sys.h"
+#include <map>
+#include <string>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+uint32_t sim_millis();   // sim/main_sim.cpp
+
+namespace gps {
+static bool g_on = true;
+bool present() { return true; }
+bool enabled() { return g_on; }
+void set_enabled(bool on) { g_on = on; }
+Fix fix() { Fix f{g_on, 50.84660, 4.35280, 61.f, 23.5f, 72.f, 0.9f, 9, 1797600000u}; return f; }
+}
+
+namespace power {
+static uint8_t g_b = 12; static uint16_t g_t = 60;
+uint16_t battery_mv() { return 3920; }
+uint8_t battery_percent() { return 68; }
+bool on_usb() { return false; }
+uint8_t brightness() { return g_b; }
+void set_brightness(uint8_t l) { g_b = l; }
+void set_keyboard_light(uint8_t) {}
+uint16_t screen_timeout_s() { return g_t; }
+void set_screen_timeout_s(uint16_t s) { g_t = s; }
+void screen_wake() {}
+bool screen_on() { return true; }
+void tick() {}
+void reboot() {}
+void shutdown() {}
+}
+
+namespace settings {
+static std::map<std::string, int32_t> g_i;
+static std::map<std::string, std::string> g_s;
+int32_t get_int(const char* k, int32_t d) { auto it = g_i.find(k); return it == g_i.end() ? d : it->second; }
+void set_int(const char* k, int32_t v) { g_i[k] = v; }
+bool get_str(const char* k, char* out, size_t len, const char* d) {
+  auto it = g_s.find(k);
+  snprintf(out, len, "%s", it == g_s.end() ? (d ? d : "") : it->second.c_str());
+  return it != g_s.end();
+}
+void set_str(const char* k, const char* v) { g_s[k] = v; }
+void erase(const char* k) { g_i.erase(k); g_s.erase(k); }
+void factory_reset() { g_i.clear(); g_s.clear(); }
+}
+
+namespace sys {
+uint32_t millis() { return sim_millis(); }
+uint32_t free_heap() { return 182000; }
+uint32_t free_psram() { return 7400000; }
+const char* version() { return BML_VERSION; }
+const char* git_rev() { return BML_GIT_REV; }
+static std::string full(const char* p) { mkdir(SIM_DIR "/out", 0755); mkdir(SIM_DIR "/out/fs", 0755); return std::string(SIM_DIR "/out/fs") + p; }
+bool file_read(const char* p, void* buf, uint32_t max, uint32_t& len) {
+  FILE* f = fopen(full(p).c_str(), "rb"); if (!f) return false;
+  len = fread(buf, 1, max, f); fclose(f); return true;
+}
+bool file_write(const char* p, const void* buf, uint32_t len) {
+  FILE* f = fopen(full(p).c_str(), "wb"); if (!f) return false;
+  bool ok = fwrite(buf, 1, len, f) == len; fclose(f); return ok;
+}
+bool file_append(const char* p, const void* buf, uint32_t len) {
+  FILE* f = fopen(full(p).c_str(), "ab"); if (!f) return false;
+  bool ok = fwrite(buf, 1, len, f) == len; fclose(f); return ok;
+}
+bool file_remove(const char* p) { return remove(full(p).c_str()) == 0; }
+uint32_t file_size(const char* p) { struct stat st; return stat(full(p).c_str(), &st) == 0 ? st.st_size : 0; }
+}

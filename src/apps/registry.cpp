@@ -1,0 +1,23 @@
+#include "ui/app.h"
+
+extern App app_messages;
+extern App app_nodes;
+extern App app_wardrive;
+extern App app_map;
+extern App app_network;
+extern App app_radio;
+extern App app_update;
+extern App app_settings;
+
+// Launcher order.
+App* const APPS[] = {
+  &app_messages,
+  &app_nodes,
+  &app_wardrive,
+  &app_map,
+  &app_network,
+  &app_radio,
+  &app_update,
+  &app_settings,
+};
+const int APP_COUNT = sizeof(APPS) / sizeof(APPS[0]);

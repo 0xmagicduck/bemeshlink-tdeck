@@ -1,0 +1,23 @@
+# Simulator
+
+`sim/build.sh` compiles `src/ui`, `src/apps` and the `*_sim.cpp` stand-ins with the host compiler and
+links LVGL (built once into `~/.cache/bemeshlink-sim`). `sim/build/bml-sim [script]` runs a script and
+writes PNG screenshots to `sim/out/`.
+
+Script steps, separated by `;`:
+
+| step | effect |
+|------|--------|
+| `open:<app>` | open an app |
+| `home` | back to the launcher |
+| `key:<k>` | `enter`, `esc`/`back`, `next`/`down`, `prev`/`up`, `left`, `right`, `bs`, or one character |
+| `type:<text>` | type text on the keyboard |
+| `tap:x,y` | touch at x,y (320x240) |
+| `wait:<ms>` | let timers and animations run |
+| `shot:<name>` | write `sim/out/<name>.png` |
+
+No script: launcher plus every app's first screen.
+
+The stand-ins hold a fixed Brussels scene (contacts, channels, GPS fix, Wi-Fi "Maison"). HTTP requests
+are answered from `sim/fixtures/<host>/<path>` (`.post` suffix for POST); anything missing returns 404.
+`mesh_api::sim_emit(event)` plays a mesh event to the listeners (declare it in your `*_sim.cpp`).

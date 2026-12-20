@@ -1,0 +1,7 @@
+.pio/
+sim/build/
+sim/out/
+*.bin
+!tools/*.bin
+.env
+secrets/

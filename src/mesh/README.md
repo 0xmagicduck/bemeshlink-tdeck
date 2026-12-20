@@ -1,0 +1,14 @@
+# Vendored MeshCore companion code
+
+`MyMesh.*` and `DataStore.*` are copied from `examples/companion_radio` of
+[MeshCore](https://github.com/meshcore-dev/MeshCore) tag `companion-v1.19.0` (MIT, see
+`docs/MESHCORE-LICENSE.txt`). They keep the MeshCore companion protocol over BLE, so the official
+phone apps still work alongside the on-device UI.
+
+Local changes, all marked `BeMeshLink`:
+- `MyMesh.h`: `friend class MeshApiBridge;` so `src/core/mesh_bridge.h` can reach private state.
+- `MyMesh.cpp`: `mesh_rx_tap` at the top of `logRxRaw()` and `mesh_response_tap` at the top of
+  `onContactResponse()`.
+
+To update: copy the four files from the new tag, re-apply the three changes, bump the tag in
+`platformio.ini`.
