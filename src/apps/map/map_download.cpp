@@ -149,6 +149,16 @@ static void finish() {
   set_activity();
 }
 
+// A bundle on the card is whole when its last tile ends with QOI's end marker (8 bytes read).
+static bool on_card(const char* path) {
+  int64_t size = storage::size(path);
+  if (size < BUNDLE_HEADER + 8) return false;
+  uint8_t tail[8];
+  uint32_t got = 0;
+  static const uint8_t end[8] = {0, 0, 0, 0, 0, 0, 0, 1};
+  return storage::read_at(path, (uint32_t)size - 8, tail, 8, got) && got == 8 && memcmp(tail, end, 8) == 0;
+}
+
 static void on_answer(const net::Response& r, void* ctx) {
   if ((uint32_t)(uintptr_t)ctx != g_gen || !g_req) return;
   g_req = false;
@@ -202,7 +212,7 @@ void dl_loop() {
     char path[64];
     bundle_path(path, sizeof path, g_z, bx, by);
     if (g_z > SERVER_MAX_Z) { g_p.missing++; advance(); continue; }
-    if (storage::exists(path)) { advance(); continue; }
+    if (on_card(path)) { advance(); continue; }
     char url[160];
     snprintf(url, sizeof url, "%s/tiles/device/%s/%d/%u/%u.bmt", net::api_base(), STYLE, g_z, (unsigned)bx, (unsigned)by);
     g_cur_z = g_z;

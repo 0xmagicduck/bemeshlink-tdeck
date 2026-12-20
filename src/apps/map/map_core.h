@@ -34,6 +34,8 @@ bool bundle_head_ok(const uint8_t* head, int z, uint32_t bx, uint32_t by);
 bool bundle_entry(const uint8_t* header, int i, uint32_t file_size, uint32_t& off, uint32_t& len);
 // Whole bundle sanity check (head + every entry inside the file): what a download must pass.
 bool bundle_valid(const uint8_t* data, size_t len, int z, uint32_t bx, uint32_t by);
+// A QOI image ends with 7 zero bytes and a 1: a body cut short (zero-filled) fails this.
+bool qoi_complete(const uint8_t* data, size_t len);
 
 struct Range { uint32_t bx0, bx1, by0, by1; };   // inclusive
 Range bundles_in(double west, double south, double east, double north, int z);

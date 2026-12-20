@@ -98,6 +98,11 @@ static void real_bundle() {
   std::string bad = b;
   bad[20 + 8 * 5] = (char)0xFF, bad[21 + 8 * 5] = (char)0xFF, bad[22 + 8 * 5] = (char)0xFF;
   assert(!bundle_valid((const uint8_t*)bad.data(), bad.size(), 16, 8390, 5496));
+  // cut short and zero-filled past 64 KB, as the old HTTP reader did
+  assert(b.size() > 65536 && qoi_complete(d + off, len));
+  std::string cut = b;
+  memset(&cut[65536], 0, cut.size() - 65536);
+  assert(!bundle_valid((const uint8_t*)cut.data(), cut.size(), 16, 8390, 5496));
   free(a);
   free(s);
 }

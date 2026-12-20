@@ -55,11 +55,17 @@ bool bundle_entry(const uint8_t* header, int i, uint32_t file_size, uint32_t& of
   return off >= (uint32_t)BUNDLE_HEADER && off <= file_size && len <= file_size - off;
 }
 
+bool qoi_complete(const uint8_t* data, size_t len) {
+  static const uint8_t end[8] = {0, 0, 0, 0, 0, 0, 0, 1};
+  return len >= 14 + 8 && memcmp(data + len - 8, end, 8) == 0;
+}
+
 bool bundle_valid(const uint8_t* data, size_t len, int z, uint32_t bx, uint32_t by) {
   if (len < (size_t)BUNDLE_HEADER || !bundle_head_ok(data, z, bx, by)) return false;
   for (int i = 0; i < BUNDLE_SIDE * BUNDLE_SIDE; i++) {
     uint32_t off, n;
     if (!bundle_entry(data, i, len, off, n)) return false;
+    if (n && !qoi_complete(data + off, n)) return false;
   }
   return true;
 }

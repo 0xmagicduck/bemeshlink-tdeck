@@ -26,6 +26,19 @@ struct Job {
 };
 static QueueHandle_t q_in, q_out;
 
+// HTTPClient::getString() hands back bodies past 64 KB zero-filled after the first 65 536 bytes
+// (score history, map bundles). writeToStream() into this sink keeps every byte, chunked or not.
+struct BodySink : Stream {
+  std::string& out;
+  explicit BodySink(std::string& o) : out(o) {}
+  size_t write(uint8_t c) override { out.push_back((char)c); return 1; }
+  size_t write(const uint8_t* b, size_t n) override { out.append((const char*)b, n); return n; }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+};
+
 static void worker(void*) {
   for (;;) {
     Job* j;
@@ -49,14 +62,22 @@ static void worker(void*) {
         int code = http.sendRequest(j->method.c_str(), (uint8_t*)j->body.data(), j->body.size());
         j->resp.status = code;
         if (code > 0) {
-          String s = http.getString();
-          j->resp.body.assign(s.c_str(), s.length());
+          if (http.getSize() > 0) j->resp.body.reserve(http.getSize());
+          BodySink sink(j->resp.body);
+          int got = http.writeToStream(&sink);
+          if (got < 0) {   // connection lost mid-body: report it, never a partial body
+            j->resp.status = got;
+            j->resp.body = HTTPClient::errorToString(got).c_str();
+          }
         } else {
           j->resp.body = HTTPClient::errorToString(code).c_str();
         }
         http.end();
       }
     }
+    if (j->resp.status < 200 || j->resp.status >= 300 || j->resp.body.empty())   // failures only: the console stays quiet
+      Serial.printf("net: %s %s -> %d, %u bytes\n", j->method.c_str(), j->url.c_str(), j->resp.status,
+                    (unsigned)j->resp.body.size());
     xQueueSend(q_out, &j, portMAX_DELAY);
   }
 }

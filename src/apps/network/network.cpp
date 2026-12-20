@@ -143,6 +143,7 @@ static void on_ov(const net::Response& r, void* ctx) {
     else if (step == 2) ok = parse_traffic(b, n, M->ov);
     else { long t = parse_total(b, n); if (t >= 0) M->ov.observers = (int16_t)t; }
   }
+  if (r.status == 200 && !ok) printf("network: %s unreadable (%u bytes)\n", OV_STEPS[step], (unsigned)n);
   if (step == 0) {
     if (!ok) { finish(D_OV, r.status == 200 ? -10 : r.status ? r.status : -1); return; }
     announce_alerts();

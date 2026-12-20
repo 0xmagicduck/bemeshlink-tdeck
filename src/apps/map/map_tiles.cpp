@@ -38,6 +38,7 @@ static int8_t g_lz;               // key it was loaded for
 static uint32_t g_lx, g_ly;
 static int g_up;                  // levels upscaled (0 = exact)
 static storage::File* g_file;
+static char g_file_path[64];   // bundle being read, removed if damaged
 static uint8_t* g_buf;
 static uint32_t g_cap, g_len, g_got;
 static Qoi g_qoi;
@@ -253,6 +254,7 @@ static bool start_load(int i) {
       g_cap = len;
     }
     g_file = f;
+    snprintf(g_file_path, sizeof g_file_path, "%s", path);
     g_len = len;
     g_got = 0;
     g_ls = i;
@@ -280,6 +282,12 @@ static bool load_step() {
     if (g_got == g_len) {
       storage::close(g_file);
       g_file = nullptr;
+      if (!qoi_complete(g_buf, g_len)) {   // cut short by an old download: fetch it again
+        storage::remove(g_file_path);
+        g_stage = Stage::Idle;
+        s.st = s.wanted ? State::Queued : State::Empty;
+        return false;
+      }
       if (!qoi_begin(g_qoi, g_buf, g_len) || g_qoi.w != TILE || g_qoi.h != TILE) { g_stage = Stage::Idle; s.st = State::Missing; return false; }
       g_stage = Stage::Decode;
     }
