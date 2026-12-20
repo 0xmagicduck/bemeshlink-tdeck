@@ -67,6 +67,7 @@ void build_display() {
   lv_slider_set_range(d_slider, 1, 16);
   lv_slider_set_value(d_slider, power::brightness(), LV_ANIM_OFF);
   lv_obj_set_style_bg_color(d_slider, ui::color::line, 0);
+  lv_obj_set_style_bg_opa(d_slider, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(d_slider, ui::color::accent, LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(d_slider, ui::color::text, LV_PART_KNOB);
   lv_obj_set_style_pad_all(d_slider, 3, LV_PART_KNOB);
@@ -177,6 +178,7 @@ static lv_obj_t* usage_card(lv_obj_t* col, const char* caption, uint32_t used, u
   lv_bar_set_range(bar, 0, 1000);
   lv_bar_set_value(bar, total ? (int32_t)((uint64_t)used * 1000 / total) : 0, LV_ANIM_OFF);
   lv_obj_set_style_bg_color(bar, ui::color::line, 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(bar, used * 10ULL > total * 9ULL ? ui::color::danger : ui::color::accent, LV_PART_INDICATOR);
   if (what) label(c, what, ui::font_small, ui::color::text_faint);
   return c;
