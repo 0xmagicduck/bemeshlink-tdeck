@@ -6,3 +6,4 @@ sim/out/
 .env
 secrets/
 dist/
+__pycache__/
