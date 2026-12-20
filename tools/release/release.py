@@ -166,6 +166,8 @@ def main(argv=None):
         sys.exit(f"VERSION {version!r} is not MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-beta.N")
     if a.channel == "stable" and "-" in version:
         sys.exit(f"{version} is a pre-release: publish it on the beta channel")
+    if not 0 <= a.min_battery <= 100:
+        sys.exit("--min-battery is a percentage (devices reject a manifest above 100)")
     if not a.notes and not a.dry_run:
         sys.exit("--notes is required: what changes for the user, in French")
     notes = a.notes.read_text(encoding="utf-8").strip() if a.notes else "(notes de version)"

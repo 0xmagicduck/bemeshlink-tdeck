@@ -86,6 +86,7 @@ int main() {
   assert(parse_s("", t) == Err::Json);
   assert(parse_s(replace(RAW, "\\n", "\\q"), t) == Err::Json);
   assert(parse_s(replace(ASC, "\\ud83c\\udde7", "\\ud83c"), t) == Err::Json);   // lone surrogate
+  assert(parse_s(replace(ASC, "\\u00e9", "\\u00ez"), t) == Err::Json);         // not a hex digit
   std::string big = replace(RAW, "rapide", std::string(2100, 'x'));
   assert(parse_s(big, t) == Err::Format);
 
