@@ -20,9 +20,10 @@ constexpr uint32_t BUDGET = 512 * 1024; // all history files together
 enum Kind : uint8_t { CH = 1, DM = 2 };
 enum Notify : uint8_t { NOTIFY_ALL = 0, NOTIFY_MENTIONS = 1, NOTIFY_MUTE = 2 };
 enum ScopeMode : uint8_t { SCOPE_DEFAULT = 0, SCOPE_NONE = 1, SCOPE_REGION = 2 };
+constexpr uint8_t CF_PINNED = 0x01;   // kept at the top of the list
 
 struct Conv {
-  uint8_t kind, notify, scope_mode, pad;
+  uint8_t kind, notify, scope_mode, flags;   // flags: CF_*
   uint8_t key[32];      // DM: contact public key
   char name[32];        // channel: its name (identity); DM: contact name at last message
   char scope[24];       // SCOPE_REGION: region name without '#'
@@ -66,7 +67,7 @@ void forget_history(Conv* c);
 void dirty();                         // index changed; saved by flush()
 void flush(bool now = false);         // writes the index if dirty (debounced by the caller's clock)
 void path_of(const Conv* c, char* out, size_t cap);
-// Indices of conversations sorted by last activity (newest first); returns n.
+// Indices of conversations, pinned first, then by last activity (newest first); returns n.
 int sorted(int* out, int max);
 uint32_t total_bytes();
 

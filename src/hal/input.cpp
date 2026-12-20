@@ -5,6 +5,7 @@
 #include "hal.h"
 #include "ui/ui.h"
 #include "core/settings.h"
+#include "core/kbd_matrix.h"
 
 namespace hal {
 
@@ -30,10 +31,23 @@ static void push_key(uint32_t k) {
 }
 
 void inject_key(uint32_t key) { push_key(key); }
+
+
 bool input_activity() { bool a = g_activity; g_activity = false; return a; }
 
 static bool kb_present;
+static kbd::Reader kb;
+static uint32_t kb_mode_sent;
 static uint32_t last_tb;
+static_assert(kbd::ENTER == LV_KEY_ENTER && kbd::BACKSPACE == LV_KEY_BACKSPACE, "kbd codes are LVGL key codes");
+
+static void kb_emit(uint32_t code, void*) { push_key(code); }
+
+static void kb_raw_mode() {   // ignored by keyboards older than June 2025: they stay in key mode
+  Wire.beginTransmission(KB_ADDR);
+  Wire.write(0x03);
+  Wire.endTransmission();
+}
 
 static bool focused_is_textarea() {
   lv_obj_t* f = lv_group_get_focused(ui::group());
@@ -42,13 +56,14 @@ static bool focused_is_textarea() {
 
 static void poll_hw() {
   if (kb_present) {
-    Wire.requestFrom(KB_ADDR, (uint8_t)1);
-    if (Wire.available()) {
-      uint8_t c = Wire.read();
-      if (c == 0x0D) push_key(LV_KEY_ENTER);
-      else if (c == 0x08) push_key(LV_KEY_BACKSPACE);
-      else if (c >= 0x20 && c < 0x7F) push_key(c);
-    }
+    uint32_t now = millis();
+    // the keyboard falls back to key mode when it restarts: ask again now and then
+    if (kb.mode() != kbd::Reader::Mode::Key && now - kb_mode_sent > 5000) { kb_raw_mode(); kb_mode_sent = now; }
+    uint8_t b[5] = {0};
+    uint8_t n = Wire.requestFrom(KB_ADDR, (uint8_t)5);
+    for (uint8_t i = 0; i < n && i < 5; i++) b[i] = Wire.read();
+    while (Wire.available()) Wire.read();
+    kb.feed(b, now, kb_emit, nullptr);
   }
   // The trackball emits several pulses per detent; one key per 40 ms keeps it controllable.
   uint32_t now = millis();
@@ -83,6 +98,10 @@ static void keypad_read(lv_indev_t*, lv_indev_data_t* data) {
   while (q_tail != q_head) {
     uint32_t k = q[q_tail];
     q_tail = (q_tail + 1) % 32;
+    if (k & kbd::LONG) { ui::accent_open(k & ~kbd::LONG); continue; }
+    if (k == kbd::COPY) { ui::clipboard_copy_focused(); continue; }
+    if (k == kbd::PASTE) { ui::clipboard_paste_focused(); continue; }
+    if (ui::accent_key(k)) continue;   // long-press accents take the keys while open
     if (k == LV_KEY_ESC) { ui::key_event(k); continue; }   // back is global, not per widget
     last_key = k;
     pressed = true;
@@ -167,6 +186,7 @@ void input_begin() {
   lv_indev_t* kp = lv_indev_create();
   lv_indev_set_type(kp, LV_INDEV_TYPE_KEYPAD);
   lv_indev_set_read_cb(kp, keypad_read);
+  lv_timer_set_period(lv_indev_get_read_timer(kp), 10);   // a raw press must be seen twice (core/kbd_matrix.h)
   lv_indev_t* tp = lv_indev_create();
   lv_indev_set_type(tp, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(tp, touch_read);

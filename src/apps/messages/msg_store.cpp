@@ -95,7 +95,7 @@ static Conv* new_slot() {
   if (g_n < MAX_CONVS) { memset(&g_conv[g_n], 0, sizeof(Conv)); return &g_conv[g_n++]; }
   int victim = -1;
   for (int i = 0; i < g_n; i++)
-    if (g_conv[i].kind == DM && (victim < 0 || g_conv[i].last < g_conv[victim].last)) victim = i;
+    if (g_conv[i].kind == DM && !(g_conv[i].flags & CF_PINNED) && (victim < 0 || g_conv[i].last < g_conv[victim].last)) victim = i;
   if (victim < 0) return nullptr;
   forget_history(&g_conv[victim]);
   memset(&g_conv[victim], 0, sizeof(Conv));   // not remove(): it would shrink g_n past a last-slot victim
@@ -150,7 +150,11 @@ int sorted(int* out, int max) {
   for (int i = 0; i < g_n && n < max; i++) if (g_conv[i].kind) out[n++] = i;
   for (int i = 1; i < n; i++) {   // insertion sort: n <= 64
     int v = out[i], j = i - 1;
-    while (j >= 0 && g_conv[out[j]].last < g_conv[v].last) { out[j + 1] = out[j]; j--; }
+    auto before = [](const Conv& a, const Conv& b) {   // a sorts before b
+      bool pa = a.flags & CF_PINNED, pb = b.flags & CF_PINNED;
+      return pa != pb ? pa : a.last > b.last;
+    };
+    while (j >= 0 && before(g_conv[v], g_conv[out[j]])) { out[j + 1] = out[j]; j--; }
     out[j + 1] = v;
   }
   return n;

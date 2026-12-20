@@ -121,8 +121,22 @@ void build_settings(lv_obj_t* root) {
   ui::header(root, g_conv->name);
   lv_obj_t* col = screen_column(root);
 
+  ui::section(col, "LISTE");
+  lv_obj_t* first = ui::toggle(col, "Épingler en haut", g_conv->flags & msgstore::CF_PINNED, [](lv_event_t* e) {
+    bool on = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
+    g_conv->flags = on ? (g_conv->flags | msgstore::CF_PINNED) : (g_conv->flags & ~msgstore::CF_PINNED);
+    msgstore::dirty();
+    msgstore::flush(true);
+  }, nullptr);
+  mesh_api::Contact fav;
+  if (!channel && mesh_api::contact_find(g_conv->key, 32, fav))
+    ui::toggle(col, "Contact favori", fav.favourite, [](lv_event_t* e) {
+      bool on = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
+      if (!mesh_api::contact_set_favourite(g_conv->key, on)) ui::toast("Impossible de modifier ce contact", ui::Toast::Error);
+    }, nullptr);
+
   ui::section(col, "NOTIFICATIONS");
-  lv_obj_t* first = choice_row(col, "Tous les messages", nullptr, g_conv->notify == msgstore::NOTIFY_ALL, notify_cb, (void*)(intptr_t)msgstore::NOTIFY_ALL);
+  choice_row(col, "Tous les messages", nullptr, g_conv->notify == msgstore::NOTIFY_ALL, notify_cb, (void*)(intptr_t)msgstore::NOTIFY_ALL);
   if (channel)   // in a direct conversation every message is addressed to us: same as "all"
     choice_row(col, "Mentions uniquement", nullptr, g_conv->notify == msgstore::NOTIFY_MENTIONS, notify_cb,
                (void*)(intptr_t)msgstore::NOTIFY_MENTIONS);

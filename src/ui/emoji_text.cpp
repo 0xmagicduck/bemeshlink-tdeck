@@ -88,6 +88,33 @@ size_t compose(const char* text, char* out, size_t cap) {
   return o;
 }
 
+void recent_push(char* list, size_t cap, const char* item, int max) {
+  size_t il = strlen(item);
+  if (!il || il + 1 >= cap || strchr(item, ' ')) return;
+  char out[512];
+  size_t o = 0;
+  if (cap > sizeof out) cap = sizeof out;
+  memcpy(out, item, il);
+  o = il;
+  int n = 1;
+  for (const char* p = list; *p && n < max;) {
+    while (*p == ' ') p++;
+    const char* e = p;
+    while (*e && *e != ' ') e++;
+    size_t len = (size_t)(e - p);
+    if (len && !(len == il && !memcmp(p, item, il))) {
+      if (o + 1 + len + 1 > cap) break;
+      out[o++] = ' ';
+      memcpy(out + o, p, len);
+      o += len;
+      n++;
+    }
+    p = e;
+  }
+  out[o] = 0;
+  memcpy(list, out, o + 1);
+}
+
 const uint32_t* sequence_of(uint32_t pua, int& n) {
   if (pua < PUA_BASE || pua >= PUA_BASE + (uint32_t)SEQ_COUNT) return nullptr;
   int i = (int)(pua - PUA_BASE);

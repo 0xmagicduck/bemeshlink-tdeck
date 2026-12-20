@@ -26,6 +26,7 @@ static void keypad_read(lv_indev_t*, lv_indev_data_t* d) {
   if (pressed) { pressed = false; d->key = last; d->state = LV_INDEV_STATE_RELEASED; return; }
   while (qt != qh) {
     uint32_t k = q[qt]; qt = (qt + 1) % 64;
+    if (ui::accent_key(k)) continue;   // long-press accents take the keys while open
     if (k == LV_KEY_ESC) { ui::key_event(k); continue; }
     last = k; pressed = true; d->key = k; d->state = LV_INDEV_STATE_PRESSED; return;
   }
@@ -95,6 +96,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(step, "home")) { ui::home(); run_ms(400); }
     else if (!strcmp(step, "key")) push(key_code(arg));
     else if (!strcmp(step, "type")) for (char* c = arg; *c; c++) push((uint8_t)*c);
+    else if (!strcmp(step, "hold")) { push((uint8_t)*arg); ui::accent_open((uint8_t)*arg); run_ms(100); }   // long press
     else if (!strcmp(step, "tap")) { tap_x = atoi(arg); tap_y = atoi(strchr(arg, ',') + 1); tap_frames = 3; run_ms(200); }
     else if (!strcmp(step, "wait")) run_ms(atoi(arg));
     else if (!strcmp(step, "shot")) { run_ms(50); shot(arg); }

@@ -76,8 +76,8 @@ static lv_obj_t* conv_row(lv_obj_t* list, Conv* c) {
     if (c->unread_mentions) snprintf(n, sizeof n, "@ %u", c->unread > 99 ? 99 : c->unread);
     else snprintf(n, sizeof n, "%u", c->unread > 99 ? 99 : c->unread);
     pill(right, n, c->notify == msgstore::NOTIFY_ALL || c->unread_mentions);
-  } else {
-    label(right, " ", ui::font_small, ui::color::text_faint);   // keeps the time on the same baseline
+  } else {   // the pin, or a space that keeps the time on the same baseline
+    label(right, (c->flags & msgstore::CF_PINNED) ? ui::icon::PIN : " ", ui::font_small, ui::color::text_faint);
   }
   lv_obj_add_event_cb(r, row_cb, LV_EVENT_CLICKED, c);
   lv_obj_set_user_data(r, c);
@@ -87,10 +87,56 @@ static lv_obj_t* conv_row(lv_obj_t* list, Conv* c) {
 
 static lv_obj_t* g_list;
 
+// Favourite contacts (Nœuds > Favori, or a conversation's settings) as a strip of shortcuts.
+static void fav_cb(lv_event_t* e) {
+  mesh_api::Contact ct;
+  if (mesh_api::contact_at((int)(intptr_t)lv_event_get_user_data(e), ct)) open_chat(msgstore::add_dm(ct.pub_key, ct.name));
+}
+
+static void favourites(lv_obj_t* list) {
+  lv_obj_t* strip = nullptr;
+  mesh_api::Contact ct;
+  int n = 0;
+  for (int i = 0; mesh_api::contact_at(i, ct) && n < 12; i++) {
+    if (!ct.favourite || ct.type != mesh_api::TYPE_CHAT) continue;
+    if (!strip) {
+      strip = lv_obj_create(list);
+      lv_obj_remove_style_all(strip);
+      lv_obj_set_size(strip, lv_pct(100), LV_SIZE_CONTENT);
+      lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
+      lv_obj_set_style_pad_column(strip, 6, 0);
+      lv_obj_set_style_pad_ver(strip, 2, 0);
+      lv_obj_set_scroll_dir(strip, LV_DIR_HOR);
+      lv_obj_set_scrollbar_mode(strip, LV_SCROLLBAR_MODE_OFF);
+    }
+    lv_obj_t* b = lv_obj_create(strip);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, 56, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(b, 3, 0);
+    lv_obj_set_style_radius(b, 8, 0);
+    focus_style(b);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(b, 2, 0);
+    lv_obj_add_flag(b, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_ON_FOCUS));
+    lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    avatar(b, ct.name, false, 28);
+    lv_obj_t* l = label(b, ct.name, ui::font_small, ui::color::text_dim);
+    lv_obj_set_size(l, 52, lv_font_get_line_height(ui::font_small));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_add_event_cb(b, fav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_group_add_obj(ui::group(), b);
+    n++;
+  }
+}
+
 void build_list(lv_obj_t* root) {
   lv_obj_t* h = ui::header(root, "Messages");
+  icon_button(h, ui::icon::SEARCH, [](lv_event_t*) { show(View::Search); }, nullptr);
   lv_obj_t* add = icon_button(h, LV_SYMBOL_PLUS, [](lv_event_t*) { g_conv = nullptr; show(View::NewMenu); }, nullptr);
   g_list = screen_column(root);
+  favourites(g_list);
   int order[msgstore::MAX_CONVS];
   int n = msgstore::sorted(order, msgstore::MAX_CONVS);
   lv_obj_t* first = nullptr;

@@ -98,6 +98,12 @@ int main() {
   int order[MAX_CONVS];
   int k = sorted(order, MAX_CONVS);
   for (int i = 1; i < k; i++) assert(at(order[i - 1])->last >= at(order[i])->last);
+  Conv* pin = find_channel("#c5");   // pinned: first whatever its age
+  pin->flags |= CF_PINNED;
+  k = sorted(order, MAX_CONVS);
+  assert(at(order[0]) == pin);
+  for (int i = 2; i < k; i++) assert(at(order[i - 1])->last >= at(order[i])->last);
+  pin->flags = 0;
   Conv* gone = find_channel("#c0");
   remove(gone);
   assert(!find_channel("#c0"));

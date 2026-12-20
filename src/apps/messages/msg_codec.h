@@ -70,6 +70,10 @@ bool mentions_me(const char* text, const char* my_name);
 // Splits "sender: body". Without a separator the sender is empty and body is the whole text.
 void split_channel_text(const char* text, char* sender, size_t sender_cap, const char** body);
 
+// ---- search ----
+// Does text contain needle, ignoring case and French accents ("eglise" finds "Église")?
+bool fold_contains(const char* text, const char* needle);
+
 // ---- presentation helpers ----
 uint8_t color_index(const char* name, uint8_t palette_size);   // stable per name
 // French relative time for lists: "à l’instant", "5 min", "14:02", "hier", "lun.", "12 déc.".

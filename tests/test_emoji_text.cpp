@@ -49,6 +49,19 @@ int main() {
   char tiny[6];
   emoji::compose("ab\U0001F1E7\U0001F1EAcd", tiny, sizeof tiny);
   assert(!strcmp(tiny, "ab"));
+  // recently used emoji: front, no duplicate, bounded
+  char rec[64] = "";
+  emoji::recent_push(rec, sizeof rec, "\U0001F44D", 3);
+  emoji::recent_push(rec, sizeof rec, "\U0001F1E7\U0001F1EA", 3);
+  emoji::recent_push(rec, sizeof rec, "\U0001F44D", 3);
+  assert(!strcmp(rec, "\U0001F44D \U0001F1E7\U0001F1EA"));
+  emoji::recent_push(rec, sizeof rec, "a", 3);
+  emoji::recent_push(rec, sizeof rec, "b", 3);
+  assert(!strcmp(rec, "b a \U0001F44D"));
+  char small[8] = "abc def";
+  emoji::recent_push(small, sizeof small, "xy", 5);
+  assert(!strcmp(small, "xy abc"));
+
   printf("emoji text: ok (%d sequences)\n", emoji::SEQ_COUNT);
   return 0;
 }

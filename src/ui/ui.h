@@ -24,7 +24,7 @@ namespace color {
 extern const lv_color_t bg, surface, surface2, line, text, text_dim, text_faint;
 extern const lv_color_t accent, on_accent, ok, warn, danger, info;
 }
-// ---- type (Archivo; mono B612 Mono; every text font falls back to monochrome Noto Emoji) ----
+// ---- type (Archivo; mono B612 Mono; every text font falls back to colour Noto emoji, emoji_font.cpp) ----
 extern const lv_font_t* font_small;   // 12 px: captions, status bar, details
 extern const lv_font_t* font_body;    // 14 px: lists, messages
 extern const lv_font_t* font_title;   // 18 px: headers
@@ -197,6 +197,21 @@ void menu(const char* title, const MenuItem* items, int count, void (*cb)(int in
 // Emoji grid (categories of tools/fonts/emoji.txt). cb gets the UTF-8 emoji, or nullptr when closed.
 // Trackball: up/down move a row, right moves along (wrapping), Enter picks, left closes.
 void emoji_picker(void (*cb)(const char* emoji, void* ctx), void* ctx);
+// Recently used emoji, newest first (settings "emo_recent", 24 at most); emoji_used() records one.
+int emoji_recent(const char** out, int max);
+void emoji_used(const char* emoji);
+// Long press on a key: the base character was just typed in the focused text field; accent_open()
+// offers its variants (é è ê ë…, € £, [ { <…) in a row above the field and returns false when it has
+// none. While open, accent_key() takes the keys (true = consumed): left/right/up/down move, Enter picks,
+// Esc closes; any other key closes it and goes on as usual.
+bool accent_open(uint32_t ch);
+bool accent_key(uint32_t key);
+// In-memory clipboard shared by every app (copy a message, paste in any text field). "" when empty.
+void clipboard_set(const char* text);
+const char* clipboard();
+// Focused text field: copy its whole text / paste at the cursor. False when no text field has focus.
+bool clipboard_copy_focused();
+bool clipboard_paste_focused();
 bool overlay_open();   // a dialog, menu or picker currently owns the input
 
 // ---- status bar ----

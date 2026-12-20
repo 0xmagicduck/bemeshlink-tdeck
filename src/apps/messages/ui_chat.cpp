@@ -421,7 +421,7 @@ static const char* const EMOJI[] = {"\U0001F44D", "❤️", "\U0001F602", "\U000
                                     "\U0001F60A", "\U0001F609", "\U0001F62E", "\U0001F622", "\U0001F64F", "\U0001F44B",
                                     "\U0001F440", "✅", "❌", "\U0001F4CD", "\U0001F4E1", "\U0001F680"};
 
-static lv_obj_t* emoji_grid(lv_obj_t* parent, int count, lv_event_cb_t cb) {
+static lv_obj_t* emoji_grid(lv_obj_t* parent, const char* const* list, int count, lv_event_cb_t cb) {
   lv_obj_t* grid = lv_obj_create(parent);
   lv_obj_remove_style_all(grid);
   lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
@@ -440,9 +440,9 @@ static lv_obj_t* emoji_grid(lv_obj_t* parent, int count, lv_event_cb_t cb) {
     lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
     lv_obj_set_style_outline_color(b, ui::color::accent, LV_STATE_FOCUS_KEY);
     lv_obj_t* l = lv_label_create(b);
-    lv_label_set_text(l, EMOJI[i]);
+    lv_label_set_text(l, list[i]);
     lv_obj_center(l);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)EMOJI[i]);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void*)list[i]);
     lv_group_add_obj(ui::group(), b);
     if (!first) first = b;
   }
@@ -452,6 +452,7 @@ static lv_obj_t* emoji_grid(lv_obj_t* parent, int count, lv_event_cb_t cb) {
 // The emoji picker sits behind this one function so a shared ui::emoji_picker can replace it.
 static void emoji_insert(lv_event_t* e) {
   const char* s = (const char*)lv_event_get_user_data(e);
+  ui::emoji_used(s);
   sheet_close();
   ui::focus(g_ta);
   lv_textarea_add_text(g_ta, s);
@@ -466,7 +467,34 @@ static void quick_insert(lv_event_t* e) {
 
 static void open_insert(lv_event_t*) {
   lv_obj_t* body = sheet_open("Emoji et réponses rapides");
-  lv_obj_t* first = emoji_grid(body, (int)(sizeof EMOJI / sizeof EMOJI[0]), emoji_insert);
+  lv_obj_t* first = nullptr;
+  if (ui::clipboard()[0]) {
+    char pv[64];
+    msgstore::make_preview(pv, sizeof pv, false, false, nullptr, ui::clipboard());
+    first = ui::row(body, ui::icon::INBOX, "Coller", pv, nullptr, [](lv_event_t*) {
+      sheet_close();
+      ui::focus(g_ta);
+      lv_textarea_add_text(g_ta, ui::clipboard());
+    }, nullptr);
+  }
+  static const char* recent[6];   // the grid keeps pointers: static, refreshed each time the sheet opens
+  int nr = ui::emoji_recent(recent, 6);
+  if (nr) {
+    ui::section(body, "RÉCENTS");
+    lv_obj_t* g = emoji_grid(body, recent, nr, emoji_insert);
+    if (!first) first = g;
+    ui::section(body, "EMOJI");
+  }
+  lv_obj_t* g = emoji_grid(body, EMOJI, (int)(sizeof EMOJI / sizeof EMOJI[0]), emoji_insert);
+  if (!first) first = g;
+  ui::row(body, ui::icon::SMILE, "Tous les emoji", nullptr, nullptr, [](lv_event_t*) {
+    sheet_close();
+    ui::emoji_picker([](const char* e, void*) {
+      if (!e) return;
+      ui::focus(g_ta);
+      lv_textarea_add_text(g_ta, e);
+    }, nullptr);
+  }, nullptr);
   ui::section(body, "RÉPONSES RAPIDES");
   for (const char* q : QUICK) ui::row(body, nullptr, q, nullptr, nullptr, quick_insert, (void*)q);
   sheet_finish(body, first);
@@ -529,6 +557,7 @@ static const char* const REACT[] = {"\U0001F44D", "❤️", "\U0001F602", "\U000
 
 static void react_cb(lv_event_t* e) {
   Msg* m = find(g_action_id);
+  ui::emoji_used((const char*)lv_event_get_user_data(e));
   sheet_close();
   if (m) react(g_conv, *m, (const char*)lv_event_get_user_data(e));
 }
@@ -605,6 +634,14 @@ static void open_actions(uint32_t id) {
     if (!first) first = b;
   }
   ui::row(body, LV_SYMBOL_LEFT, "Répondre", nullptr, nullptr, reply_cb, nullptr);
+  ui::row(body, LV_SYMBOL_COPY, "Copier le texte", nullptr, nullptr, [](lv_event_t*) {
+    Msg* m = find(g_action_id);
+    sheet_close();
+    if (!m) return;
+    msg::Reply rp;   // a quote reply copies only what was written
+    ui::clipboard_set(msg::parse_reply(m->text, rp) ? rp.body : m->text);
+    ui::toast("Texte copié", ui::Toast::Ok);
+  }, nullptr);
   if (g_channel && !own && m->sender[0]) {
     char t2[48];
     snprintf(t2, sizeof t2, "Mentionner %s", m->sender);
@@ -692,6 +729,9 @@ void build_chat(lv_obj_t* root) {
   lv_obj_set_flex_grow(spacer, g_n ? 1 : 0);   // an empty chat keeps its empty state near the top
   lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
   g_from = g_n > PAGE ? g_n - PAGE : 0;
+  uint32_t jump = g_jump_id;
+  g_jump_id = 0;
+  for (int i = 0; jump && i < g_from; i++) if (g_msgs[i].id == jump) g_from = i;   // render down from it
   if (g_n == 0) g_empty = make_empty();
   render_page(g_from, g_n, nullptr);
   make_more();
@@ -733,6 +773,13 @@ void build_chat(lv_obj_t* root) {
   regroup();
   scroll_bottom();
   ui::focus(g_ta);
+  for (uint32_t i = 0; jump && i < lv_obj_get_child_count(g_scroll); i++) {   // a search hit: show and focus it
+    lv_obj_t* w = lv_obj_get_child(g_scroll, (int32_t)i);
+    if ((uint32_t)(uintptr_t)lv_obj_get_user_data(w) != jump) continue;
+    lv_obj_scroll_to_view(w, LV_ANIM_OFF);
+    lv_group_focus_obj(bubble_of(w));
+    break;
+  }
 }
 
 // Deletes the oldest rendered bubble, and its day separator once nothing of that day is left.

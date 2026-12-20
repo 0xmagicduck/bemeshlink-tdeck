@@ -52,11 +52,22 @@ lv_obj_t* avatar(lv_obj_t* parent, const char* name, bool channel, int size) {
   lv_obj_set_style_bg_color(a, channel ? ui::color::bg : lv_color_mix(c, ui::color::bg, LV_OPA_30), 0);
   lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_t* l = lv_label_create(a);
-  char g[8] = "#";
-  if (!channel || name[0] != '#') {   // first letter (UTF-8 aware), upper-cased when ASCII
+  char g[40] = "#";
+  if (!channel || name[0] != '#') {   // first letter or whole emoji (flag, skin tone...), upper-cased when ASCII
     const char* p = name;
     while (*p == ' ' || *p == '#') p++;
-    size_t n = msg::utf8_cps(p, 1);
+    const char* q = p;
+    uint32_t first = msg::utf8_next(q);
+    for (int k = 0; *q && k < 8; k++) {   // glue what belongs to the first emoji
+      const char* r = q;
+      uint32_t c = msg::utf8_next(r);
+      bool glue = c == 0xFE0F || c == 0x20E3 || (c >= 0x1F3FB && c <= 0x1F3FF) || (c >= 0xE0020 && c <= 0xE007F) ||
+                  (k == 0 && first >= 0x1F1E6 && first <= 0x1F1FF && c >= 0x1F1E6 && c <= 0x1F1FF);
+      if (c == 0x200D && *r) { msg::utf8_next(r); glue = true; }
+      if (!glue) break;
+      q = r;
+    }
+    size_t n = (size_t)(q - p);
     if (n == 0 || n >= sizeof g) { g[0] = '?'; n = 1; } else memcpy(g, p, n);
     g[n] = 0;
     if (g[0] >= 'a' && g[0] <= 'z') g[0] = (char)(g[0] - 32);

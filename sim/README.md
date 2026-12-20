@@ -12,6 +12,7 @@ Script steps, separated by `;`:
 | `home` | back to the launcher |
 | `key:<k>` | `enter`, `esc`/`back`, `next`/`down`, `prev`/`up`, `left`, `right`, `bs`, or one character |
 | `type:<text>` | type text on the keyboard |
+| `hold:<c>` | long press on one key (accent variants) |
 | `tap:x,y` | touch at x,y (320x240) |
 | `wait:<ms>` | let timers and animations run |
 | `shot:<name>` | write `sim/out/<name>.png` |

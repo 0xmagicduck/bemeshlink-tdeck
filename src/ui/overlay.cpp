@@ -265,17 +265,27 @@ static struct {
   int cat, cursor;
 } g_pk;
 
+// Tab 0 is "recently used" when there is any; the generated categories follow.
+static const char* g_pk_recent[24];
+static EmojiCategory g_pk_recent_cat;
+static int pk_ncat() { return (g_pk_recent_cat.count ? 1 : 0) + EMOJI_CATEGORY_COUNT; }
+static const EmojiCategory& pk_cat(int i) {
+  if (g_pk_recent_cat.count) { if (i == 0) return g_pk_recent_cat; i--; }
+  return EMOJI_CATEGORIES[i];
+}
+
 static void pk_finish(const char* emoji) {
   auto cb = g_pk.cb;
   void* ctx = g_pk.ctx;
   g_pk = {};
+  emoji_used(emoji);
   modal_close();
   if (cb) cb(emoji, ctx);
 }
 static void pk_cancel() { pk_finish(nullptr); }
 
 static void pk_set_cursor(int i) {
-  const EmojiCategory& c = EMOJI_CATEGORIES[g_pk.cat];
+  const EmojiCategory& c = pk_cat(g_pk.cat);
   if (i < 0) i = 0;
   if (i >= c.count) i = c.count - 1;
   lv_obj_t* old = lv_obj_get_child(g_pk.grid, g_pk.cursor);
@@ -287,12 +297,12 @@ static void pk_set_cursor(int i) {
 }
 
 static void pk_cell_cb(lv_event_t* e) {
-  pk_finish(EMOJI_CATEGORIES[g_pk.cat].emoji[lv_obj_get_index((lv_obj_t*)lv_event_get_current_target(e))]);
+  pk_finish(pk_cat(g_pk.cat).emoji[lv_obj_get_index((lv_obj_t*)lv_event_get_current_target(e))]);
 }
 
 static void pk_fill() {
   lv_obj_clean(g_pk.grid);
-  const EmojiCategory& c = EMOJI_CATEGORIES[g_pk.cat];
+  const EmojiCategory& c = pk_cat(g_pk.cat);
   int lh = lv_font_get_line_height(font_emoji);
   for (int i = 0; i < c.count; i++) {
     lv_obj_t* cell = lv_label_create(g_pk.grid);
@@ -325,20 +335,20 @@ static void pk_tab_cb(lv_event_t* e) {
 
 static void pk_grid_key_cb(lv_event_t* e) {
   if (lv_event_get_key(e) == LV_KEY_RIGHT) {
-    int n = EMOJI_CATEGORIES[g_pk.cat].count;
+    int n = pk_cat(g_pk.cat).count;
     pk_set_cursor((g_pk.cursor + 1) % n);
   }
 }
 static void pk_grid_click_cb(lv_event_t*) {   // keypad Enter
   lv_indev_t* in = lv_indev_active();
   if (in && lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) return;
-  pk_finish(EMOJI_CATEGORIES[g_pk.cat].emoji[g_pk.cursor]);
+  pk_finish(pk_cat(g_pk.cat).emoji[g_pk.cursor]);
 }
 static void pk_grid_focus_cb(lv_event_t*) { g_pk.last = g_pk.grid; }
 
 static void pk_proxy_focus_cb(lv_event_t*) {   // NEXT from the grid: one row down
   if (!g_pk.grid) return;
-  int n = EMOJI_CATEGORIES[g_pk.cat].count;
+  int n = pk_cat(g_pk.cat).count;
   int down = g_pk.cursor + PK_COLS;
   int last_row_start = (n - 1) / PK_COLS * PK_COLS;
   if (down < n) pk_set_cursor(down);
@@ -366,9 +376,10 @@ void emoji_picker(void (*cb)(const char*, void*), void* ctx) {
   lv_obj_set_style_pad_top(sh, 10, 0);
   lv_obj_set_style_pad_row(sh, SP1, 0);
 
+  g_pk_recent_cat = {"Récents", "\U0001F558", g_pk_recent, emoji_recent(g_pk_recent, 24)};
   const char* icons[16];
-  int n = EMOJI_CATEGORY_COUNT < 16 ? EMOJI_CATEGORY_COUNT : 16;
-  for (int i = 0; i < n; i++) icons[i] = EMOJI_CATEGORIES[i].icon;
+  int n = pk_ncat() < 16 ? pk_ncat() : 16;
+  for (int i = 0; i < n; i++) icons[i] = pk_cat(i).icon;
   g_pk.tabs = tabs(sh, icons, n, 0, pk_tab_cb, nullptr);
   for (uint32_t i = 0; i < lv_obj_get_child_count(g_pk.tabs); i++)
     lv_obj_set_style_text_font(lv_obj_get_child(g_pk.tabs, i), font_body, 0);

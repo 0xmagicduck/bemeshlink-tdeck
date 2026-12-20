@@ -122,6 +122,12 @@ int main() {
   assert(next_retry(0, false) == Retry::Flood);
   assert(next_retry(2, false) == Retry::GiveUp);
 
+  // search: case and accents ignored
+  assert(fold_contains("Rendez-vous à l'Église Sainte-Catherine", "eglise"));
+  assert(fold_contains("ÉTÉ", "ete") && fold_contains("garçon", "GARCON") && fold_contains("abc", ""));
+  assert(!fold_contains("Bonjour", "bonsoir") && !fold_contains("ab", "abc"));
+  assert(fold_contains("aab", "ab"));
+
   {  // echoes: one entry per repeater, best direct SNR kept, every echo counted
     Heard h{};
     const uint8_t a[] = {0x4e}, b[] = {0x1a};

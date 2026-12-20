@@ -9,13 +9,14 @@ namespace msgapp {
 using msgstore::Conv;
 using msgstore::Msg;
 
-enum class View : uint8_t { List, Chat, Settings, NewMenu, JoinHashtag, JoinKey, CreatePrivate, ShareKey, Contacts };
+enum class View : uint8_t { List, Chat, Settings, NewMenu, JoinHashtag, JoinKey, CreatePrivate, ShareKey, Contacts, Search };
 
 // ---- app state (messages.cpp) ----
 extern lv_obj_t* g_root;          // app root while on screen, else nullptr
 extern View g_view;
 extern Conv* g_conv;              // conversation of Chat / Settings / ShareKey
 extern bool g_from_arg;           // opened straight into a chat by another app
+extern uint32_t g_jump_id;        // Chat opens on this message (search), 0 = at the bottom
 void show(View v);                // rebuilds the screen for v
 void open_chat(Conv* c);
 int channel_slot(const Conv* c);  // mesh slot of a channel conversation, -1 when gone
@@ -44,6 +45,7 @@ void build_join_key(lv_obj_t* root);
 void build_create_private(lv_obj_t* root);
 void build_share_key(lv_obj_t* root);
 void build_contacts(lv_obj_t* root);
+void build_search(lv_obj_t* root);
 // Live updates while a screen is up (called by the event handlers).
 void list_refresh();
 void chat_add(const Msg& m);                // a new message in the open chat

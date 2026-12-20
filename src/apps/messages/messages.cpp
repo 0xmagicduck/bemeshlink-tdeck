@@ -413,11 +413,15 @@ void show(View v) {
     case View::CreatePrivate: build_create_private(g_root); break;
     case View::ShareKey: build_share_key(g_root); break;
     case View::Contacts: build_contacts(g_root); break;
+    case View::Search: build_search(g_root); break;
   }
 }
 
+static bool g_back_to_search;   // a chat opened from search goes back to it
+
 void open_chat(Conv* c) {
   if (!c) return;
+  g_back_to_search = g_view == View::Search;
   g_conv = c;
   show(View::Chat);
 }
@@ -471,13 +475,13 @@ static bool on_back() {
     case View::Chat:
       if (chat_on_back()) return true;
       if (g_from_arg) return false;
-      show(View::List);
+      show(g_back_to_search ? View::Search : View::List);
       return true;
     case View::Settings: show(View::Chat); return true;
     case View::ShareKey: show(g_conv ? View::Settings : View::List); return true;
     case View::JoinHashtag: case View::JoinKey: case View::CreatePrivate: case View::Contacts:
       show(View::NewMenu); return true;
-    case View::NewMenu: show(View::List); return true;
+    case View::NewMenu: case View::Search: show(View::List); return true;
   }
   return false;
 }

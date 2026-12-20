@@ -18,6 +18,10 @@ bool may_compose(const char* text);
 // Writes text with every known sequence replaced; the result is never longer than the input, so
 // cap = strlen(text) + 1 is enough. Returns the length written.
 size_t compose(const char* text, char* out, size_t cap);
+// Recently used list, items separated by spaces: moves item to the front, drops a duplicate and keeps at
+// most max items (whole items only, within cap).
+void recent_push(char* list, size_t cap, const char* item, int max);
+
 // The code points of the sequence drawn as pua; nullptr when pua is not one.
 const uint32_t* sequence_of(uint32_t pua, int& n);
 }  // namespace emoji

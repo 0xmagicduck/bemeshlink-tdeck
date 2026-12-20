@@ -521,4 +521,31 @@ void heard_add(Heard& h, const uint8_t* id, uint8_t id_len, uint8_t hops, bool d
   memcpy(r.id, id, id_len);
   r.id_len = id_len; r.hops = hops; r.direct = direct; r.snr4 = direct ? s4 : 0;
 }
+
+// Next code point folded for search: lower case, Latin-1 / Latin Extended-A accents dropped.
+static uint32_t fold_next(const char*& p) {
+  uint32_t c = utf8_next(p);
+  if (c < 0x80) return (c >= 'A' && c <= 'Z') ? c + 32 : c;
+  static const char L1[] = "aaaaaaaceeeeiiiidnooooo/ouuuuyty";   // U+00E0..U+00FF (æ a, ø o, þ t, ÷ kept apart)
+  if (c >= 0xC0 && c <= 0xDE && c != 0xD7) c += 0x20;
+  if (c >= 0xE0 && c <= 0xFF && c != 0xF7) return (uint8_t)L1[c - 0xE0];
+  if (c >= 0x100 && c <= 0x17F) {             // Latin Extended-A: pairs of upper/lower
+    static const char A[] = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs";
+    uint32_t k = c - 0x100;
+    return (uint8_t)A[k];   // generated from Unicode decompositions (base letter)
+  }
+  return c;
+}
+
+bool fold_contains(const char* text, const char* needle) {
+  if (!needle || !*needle) return true;
+  for (const char* start = text; *start; utf8_next(start)) {
+    const char* t = start;
+    const char* n = needle;
+    bool match = true;
+    while (*n) if (!*t || fold_next(t) != fold_next(n)) { match = false; break; }
+    if (match) return true;
+  }
+  return false;
+}
 }  // namespace msg
