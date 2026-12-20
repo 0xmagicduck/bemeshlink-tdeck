@@ -20,7 +20,7 @@ if [ ! -f "$LIB" ]; then
   ar rcs "$LIB.tmp" "$OBJ"/*.o && mv "$LIB.tmp" "$LIB"
 fi
 mkdir -p "$ROOT/sim/build" "$ROOT/sim/out"
-SRCS=$(find "$ROOT/src/ui" "$ROOT/src/apps" -name '*.cpp' ! -name '*_device.cpp'; find "$ROOT/src/core" -name '*_sim.cpp'; find "$ROOT/src/apps" -name '*_sim.cpp' 2>/dev/null)
+SRCS=$(find "$ROOT/src/ui" "$ROOT/src/apps" -name '*.cpp' ! -name '*_device.cpp'; find "$ROOT/src/core" -name '*_sim.cpp'; find "$ROOT/src/apps" -name '*_sim.cpp' 2>/dev/null; echo "$ROOT/src/core/battery.cpp")
 SRCS=$(echo "$SRCS" | sort -u)
 VERSION=$(cat "$ROOT/VERSION")
 g++ -std=gnu++17 -O1 -g -Wall -Wno-unused-function -Wno-missing-field-initializers \

@@ -6,6 +6,7 @@
 #include "core/gps.h"
 #include "core/net.h"
 #include "core/power.h"
+#include "core/battery.h"
 #include "core/settings.h"
 #include "core/sys.h"
 #include <stdio.h>
@@ -310,5 +311,51 @@ void build_about() {
   a_psram = ui::row(col, nullptr, b, nullptr, " ", nullptr, nullptr);
   about_tick();
   on_tick(about_tick);
+}
+}  // namespace setui
+
+namespace setui {
+// ---------------- battery ----------------
+void battery_summary(char* out, size_t n) {
+  char t[24];
+  battery::fmt_minutes(t, sizeof t, power::minutes_left());
+  uint8_t pct = power::battery_percent();
+  if (power::charging()) {
+    if (pct >= 100) snprintf(out, n, "En charge · pleine");
+    else if (t[0]) snprintf(out, n, "En charge · %u %% · pleine dans %s", pct, t);
+    else snprintf(out, n, "En charge · %u %%", pct);
+  } else if (t[0]) {
+    snprintf(out, n, "%u %% · %s restantes%s", pct, t, power::eco() ? " · économie" : "");
+  } else {
+    snprintf(out, n, "%u %%%s", pct, power::eco() ? " · économie" : "");
+  }
+}
+
+static Status b_status;
+
+static void battery_tick() {
+  char s[64], d[96];
+  battery_summary(s, sizeof s);
+  if (power::charging()) snprintf(d, sizeof d, "L’estimation se précise pendant la charge.");
+  else if (power::minutes_left() < 0) snprintf(d, sizeof d, "Estimation après une vingtaine de minutes d’utilisation sur batterie.");
+  else snprintf(d, sizeof d, "D’après votre consommation des dernières heures.");
+  lv_color_t c = power::charging() ? ui::color::ok : power::battery_percent() <= 10 ? ui::color::danger
+                 : power::eco() ? ui::color::warn : ui::color::ok;
+  status_set(b_status, c, s, d);
+}
+
+void build_battery() {
+  lv_obj_t* col = page("Batterie");
+  b_status = status(col);
+  battery_tick();
+  ui::section(col, "Économie d’énergie");
+  char d[96];
+  snprintf(d, sizeof d, "Sous %u %% sur batterie : écran plus sombre, veille en 30 s, clavier éteint", power::eco_threshold());
+  switch_row(col, "Économie automatique", d, power::eco_auto(), [](lv_event_t* e) { power::set_eco_auto(switch_on(e)); });
+  switch_row(col, "Économie maintenant", "Les mêmes réglages, quel que soit le niveau", power::eco_forced(),
+             [](lv_event_t* e) { power::set_eco_forced(switch_on(e)); });
+  hint(col, "En économie, les vérifications de mises à jour et du réseau en arrière-plan attendent que vous ouvriez l’app. "
+            "Sous 2 %, l’appareil s’éteint proprement pour protéger vos messages.");
+  on_tick(battery_tick);
 }
 }  // namespace setui

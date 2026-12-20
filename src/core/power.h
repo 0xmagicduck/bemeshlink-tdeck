@@ -3,8 +3,18 @@
 
 namespace power {
 uint16_t battery_mv();
-uint8_t battery_percent();   // 0-100, from a Li-ion discharge curve
+uint8_t battery_percent();   // 0-100, smoothed (core/battery.h)
 bool on_usb();               // voltage suggests the charger is attached
+bool charging();             // on USB, or the reading shows a charger the board cannot see
+int minutes_left();          // until empty, or until full while charging; -1 = not known yet
+// Economy: dimmer screen (4/16 at most), screen off after 30 s at most, keyboard light off, no
+// background Wi-Fi checks. Automatic under eco_threshold() % on battery, or forced by the user.
+bool eco();                  // in effect now
+bool eco_auto();
+void set_eco_auto(bool on);
+bool eco_forced();
+void set_eco_forced(bool on);
+uint8_t eco_threshold();     // percent
 uint8_t brightness();        // 1-16
 void set_brightness(uint8_t level);
 uint8_t keyboard_light();                 // 0-255, saved; lit only while the screen is on

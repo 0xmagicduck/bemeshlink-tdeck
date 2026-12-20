@@ -2,6 +2,8 @@
 #include "internal.h"
 #include "core/mesh_api.h"
 #include "core/sys.h"
+#include "core/power.h"
+#include "core/battery.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -50,6 +52,7 @@ static void pulse_demo() {
 struct Key { App* app; lv_obj_t *badge, *live; };
 static Key g_keys[16];
 static int g_nkeys;
+static lv_obj_t *g_batt_line;
 static lv_obj_t *g_clock, *g_date, *g_name, *g_nodes, *g_pulse_obj, *g_pulse_cap, *g_alerts;
 static int g_alerts_unread;
 
@@ -138,6 +141,16 @@ static void refresh_clock() {
     snprintf(buf, sizeof buf, "Heure inconnue");
   }
   if (strcmp(lv_label_get_text(g_date), buf)) lv_label_set_text(g_date, buf);
+
+  // autonomy under the date, once the gauge can tell
+  char t[24];
+  int left = power::minutes_left();
+  battery::fmt_minutes(t, sizeof t, left);
+  if (power::charging() && left == 0) snprintf(buf, sizeof buf, "Batterie pleine");
+  else if (!t[0]) buf[0] = 0;
+  else if (power::charging()) snprintf(buf, sizeof buf, "En charge, pleine dans %s", t);
+  else snprintf(buf, sizeof buf, "Batterie : %s%s", t, power::eco() ? " · économie" : "");
+  if (strcmp(lv_label_get_text(g_batt_line), buf)) lv_label_set_text(g_batt_line, buf);
 }
 
 static void refresh_mesh() {
@@ -185,6 +198,8 @@ static void refresh_alerts() {
   if (unread == g_alerts_unread) return;
   g_alerts_unread = unread;
   lv_obj_clean(g_alerts);
+  if (unread) lv_obj_add_flag(g_batt_line, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_remove_flag(g_batt_line, LV_OBJ_FLAG_HIDDEN);
   if (unread) {
     char buf[48];
     snprintf(buf, sizeof buf, LV_SYMBOL_ENVELOPE "  %d message%s non lu%s", unread, unread > 1 ? "s" : "",
@@ -208,6 +223,8 @@ void home_build(lv_obj_t* root) {
   lv_obj_set_pos(g_clock, PAD - 2, 3);   // cap top on the right column's cap line (measured in the sim)
   g_date = label(hero, "", font_small, color::text_dim);
   lv_obj_set_pos(g_date, PAD, 50);
+  g_batt_line = label(hero, "", font_small, color::text_faint);   // the unread chip's slot, when it is not there
+  lv_obj_set_pos(g_batt_line, PAD, 76);
 
   const int rx = 180, rw = W - rx - PAD;
   g_name = label(hero, "", font_body_strong, color::text);
@@ -256,7 +273,7 @@ void home_build(lv_obj_t* root) {
 }
 
 void home_destroy() {
-  g_clock = g_date = g_name = g_nodes = g_pulse_obj = g_pulse_cap = g_alerts = nullptr;
+  g_clock = g_date = g_batt_line = g_name = g_nodes = g_pulse_obj = g_pulse_cap = g_alerts = nullptr;
   g_nkeys = 0;
 }
 

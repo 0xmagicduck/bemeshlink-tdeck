@@ -3,6 +3,7 @@
 // running (core/ota.h goes back to the previous one after three boots that never got there).
 // Manifest format and release procedure: docs/RELEASES.md. Persistence: a few NVS keys, no SPIFFS.
 #include "ui/ui.h"
+#include "core/power.h"
 #include "core/mesh_api.h"
 #include "core/net.h"
 #include "core/ota.h"
@@ -663,7 +664,7 @@ static void bg_loop() {
       ui::toast(t, ui::Toast::Ok);
     }
   }
-  if (!S.checking && after(now, S.next_auto_ms) && net::state() == net::State::Online) check();
+  if (!S.checking && after(now, S.next_auto_ms) && net::state() == net::State::Online && !power::eco()) check();
 
   ota::Progress p = ota::progress();
   if (p.phase != S.last_phase) {

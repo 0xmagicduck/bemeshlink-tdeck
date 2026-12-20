@@ -321,10 +321,43 @@ void begin() {
   splash();
 }
 
+// Low battery: one warning per threshold, and below 2 % a clean shutdown before the cell browns out
+// (a reset in the middle of a flash write can lose messages). Runs with the screen off too.
+static void battery_watch() {
+  static uint8_t warned = 101;   // lowest threshold announced since the last charge
+  static uint32_t empty_since;
+  static bool shutting;
+  if (shutting) return;
+  uint8_t pct = power::battery_percent();
+  if (power::charging() || power::battery_mv() < 2500) { warned = 101; empty_since = 0; return; }   // < 2.5 V: no cell
+  static const uint8_t T[] = {20, 10, 5};
+  for (uint8_t t : T) {
+    if (pct > t || warned <= t) continue;
+    warned = t;
+    char m[80];
+    if (t == 20) snprintf(m, sizeof m, power::eco_auto() ? "Batterie à 20 %% : mode économie activé" : "Batterie à 20 %%");
+    else if (t == 10) snprintf(m, sizeof m, "Batterie faible : 10 %%. Pensez à recharger.");
+    else snprintf(m, sizeof m, "Batterie presque vide (5 %%). Branchez le chargeur.");
+    toast(m, t == 20 ? Toast::Info : Toast::Warn);
+    break;
+  }
+  uint32_t now = sys::millis();
+  if (pct > 2 || now < 120000) { empty_since = 0; return; }   // the gauge needs a couple of minutes to settle
+  if (!empty_since) { empty_since = now; return; }
+  if (now - empty_since < 30000) return;
+  power::screen_wake();
+  toast("Batterie vide : l’appareil s’éteint. Rallumez-le après l’avoir rechargé.", Toast::Error);
+  lv_timer_t* t = lv_timer_create([](lv_timer_t*) { power::shutdown(); }, 4000, nullptr);
+  lv_timer_set_repeat_count(t, 1);
+  shutting = true;
+}
+
 void loop() {
   for (int i = 0; i < APP_COUNT; i++) if (APPS[i]->bg_loop) APPS[i]->bg_loop();
   veil_tick();
   uint32_t now = sys::millis();
+  static uint32_t last_batt;
+  if (now - last_batt > 1000) { last_batt = now; battery_watch(); }
   if (now - g_last_bar > 1000 && power::screen_on()) {
     g_last_bar = now;
     refresh_bar();

@@ -24,6 +24,15 @@ static uint8_t g_b = 12; static uint16_t g_t = 60;
 uint16_t battery_mv() { return 3920; }
 uint8_t battery_percent() { return 68; }
 bool on_usb() { return false; }
+bool charging() { return false; }
+int minutes_left() { return 9 * 60 + 20; }
+static bool g_eco_auto = true, g_eco_forced;
+bool eco() { return g_eco_forced; }
+bool eco_auto() { return g_eco_auto; }
+void set_eco_auto(bool on) { g_eco_auto = on; }
+bool eco_forced() { return g_eco_forced; }
+void set_eco_forced(bool on) { g_eco_forced = on; }
+uint8_t eco_threshold() { return 20; }
 uint8_t brightness() { return g_b; }
 void set_brightness(uint8_t l) { g_b = l; }
 static uint8_t g_k = 64;

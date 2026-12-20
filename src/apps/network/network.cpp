@@ -2,6 +2,7 @@
 // nearby repeaters and the predicted reach at my position. Offline-first: the last good answers are
 // cached on SPIFFS (about 7 KB, /net_*.bin) and refreshed on open and every 15 min in the background.
 #include "ui/ui.h"
+#include "core/power.h"
 #include "core/gps.h"
 #include "core/mesh_api.h"
 #include "core/net.h"
@@ -855,7 +856,7 @@ static void bg_loop() {
   uint32_t now = sys::millis();
   if (now - last < 1000) return;
   last = now;
-  tick(false);
+  if (!power::eco()) tick(false);   // economy: refresh only while the app is open
 }
 
 App app_network = {"network", "Réseau", LV_SYMBOL_EYE_OPEN, 0, create, destroy, on_back, boot, bg_loop, false};
