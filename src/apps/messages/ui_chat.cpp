@@ -148,16 +148,42 @@ static lv_obj_t* make_bubble(lv_obj_t* parent, const Msg& m, bool cont) {
   lv_obj_add_flag(wrap, LV_OBJ_FLAG_OVERFLOW_VISIBLE);   // the focus ring draws outside the bubble
   lv_obj_set_user_data(wrap, (void*)(uintptr_t)m.id);
 
+  // Shared styles: bubbles are the bulk of the chat's LVGL objects (internal RAM).
+  static lv_style_t st_base, st_out, st_focus_in, st_focus_out;
+  static bool styled;
+  if (!styled) {
+    styled = true;
+    lv_style_init(&st_base);
+    lv_style_set_width(&st_base, LV_SIZE_CONTENT);
+    lv_style_set_height(&st_base, LV_SIZE_CONTENT);
+    lv_style_set_max_width(&st_base, BUBBLE_W);
+    lv_style_set_pad_hor(&st_base, 9);
+    lv_style_set_pad_top(&st_base, 5);
+    lv_style_set_pad_bottom(&st_base, 4);
+    lv_style_set_pad_row(&st_base, 2);
+    lv_style_set_radius(&st_base, 12);
+    lv_style_set_bg_opa(&st_base, LV_OPA_COVER);
+    lv_style_set_bg_color(&st_base, ui::color::surface);
+    lv_style_set_layout(&st_base, LV_LAYOUT_FLEX);
+    lv_style_set_flex_flow(&st_base, LV_FLEX_FLOW_COLUMN);
+    lv_style_init(&st_out);
+    lv_style_set_bg_color(&st_out, ui::color::accent);
+    lv_style_init(&st_focus_in);
+    lv_style_set_outline_width(&st_focus_in, 2);
+    lv_style_set_outline_pad(&st_focus_in, 2);
+    lv_style_set_outline_color(&st_focus_in, ui::color::accent);
+    lv_style_init(&st_focus_out);
+    lv_style_set_outline_color(&st_focus_out, ui::color::text);
+  }
   lv_obj_t* b = lv_obj_create(wrap);
   lv_obj_remove_style_all(b);
-  lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_max_width(b, BUBBLE_W, 0);
-  lv_obj_set_style_pad_hor(b, 9, 0);
-  lv_obj_set_style_pad_top(b, 5, 0);
-  lv_obj_set_style_pad_bottom(b, 4, 0);
-  lv_obj_set_style_radius(b, 12, 0);
-  lv_obj_set_style_bg_opa(b, sending ? LV_OPA_70 : LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(b, own && !failed ? ui::color::accent : ui::color::surface, 0);
+  lv_obj_add_style(b, &st_base, 0);
+  lv_obj_add_style(b, &st_focus_in, LV_STATE_FOCUS_KEY);
+  if (own && !failed) {
+    lv_obj_add_style(b, &st_out, 0);
+    lv_obj_add_style(b, &st_focus_out, LV_STATE_FOCUS_KEY);
+  }
+  if (sending) lv_obj_set_style_bg_opa(b, LV_OPA_70, 0);
   if (failed) {
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_border_color(b, ui::color::danger, 0);
@@ -166,12 +192,6 @@ static lv_obj_t* make_bubble(lv_obj_t* parent, const Msg& m, bool cont) {
     lv_obj_set_style_border_width(b, 2, 0);
     lv_obj_set_style_border_color(b, ui::color::accent, 0);
   }
-  lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_color(b, own && !failed ? ui::color::text : ui::color::accent, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_pad(b, 2, LV_STATE_FOCUS_KEY);
-  lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-  lv_obj_set_style_pad_row(b, 2, 0);
   lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(b, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
