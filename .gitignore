@@ -5,3 +5,4 @@ sim/out/
 !tools/*.bin
 .env
 secrets/
+dist/
