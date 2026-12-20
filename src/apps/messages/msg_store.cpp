@@ -7,7 +7,8 @@
 
 namespace msgstore {
 
-static const char IDX[] = "/m/idx";
+// Flat names: SPIFFS has no directories (and the simulator mirrors files 1:1).
+static const char IDX[] = "/msg_idx";
 static const uint32_t MAGIC = 0x314D4C42;   // "BLM1"
 
 enum RecKind : uint8_t { R_MSG = 1, R_REACT = 2, R_STATE = 3 };
@@ -69,11 +70,11 @@ void flush(bool) {
 
 void path_of(const Conv* c, char* out, size_t cap) {
   if (c->kind == DM) {
-    snprintf(out, cap, "/m/d%02x%02x%02x%02x%02x%02x", c->key[0], c->key[1], c->key[2], c->key[3], c->key[4], c->key[5]);
+    snprintf(out, cap, "/msg_d%02x%02x%02x%02x%02x%02x", c->key[0], c->key[1], c->key[2], c->key[3], c->key[4], c->key[5]);
   } else {
     uint32_t h = 2166136261u;
     for (const char* p = c->name; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
-    snprintf(out, cap, "/m/c%08x", (unsigned)h);
+    snprintf(out, cap, "/msg_c%08x", (unsigned)h);
   }
 }
 
@@ -218,6 +219,14 @@ void make_preview(char* out, size_t cap, bool channel, bool out_msg, const char*
   memcpy(flat, body, n);
   flat[n] = 0;
   for (char* p = flat; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+  // "@[Name]" reads as "@Name" in a one-line preview
+  for (char* p = flat; (p = strstr(p, "@[")) != nullptr;) {
+    char* close = strchr(p + 2, ']');
+    if (!close) break;
+    memmove(p + 1, p + 2, (size_t)(close - p - 2));
+    memmove(close - 1, close + 1, strlen(close + 1) + 1);
+    p = close - 1;
+  }
   if (out_msg) snprintf(out, cap, "Vous : %s", flat);
   else if (channel && sender && *sender) snprintf(out, cap, "%s : %s", sender, flat);
   else snprintf(out, cap, "%s", flat);
@@ -250,18 +259,18 @@ void set_state(Conv* c, uint32_t id, uint8_t st) {
   if (len > 0) append_rec(c, rec, len);
 }
 
-bool apply_reaction(Msg* m, int n, bool channel, bool mine, const char* raw) {
+int apply_reaction(Msg* m, int n, bool channel, bool mine, const char* raw) {
   msg::Reaction r;
-  if (!msg::parse_reaction(raw, channel, r)) return false;
+  if (!msg::parse_reaction(raw, channel, r)) return -1;
   for (int i = n - 1; i >= 0; i--) {
     if (!msg::reaction_matches(r, channel ? m[i].sender : nullptr, m[i].text, m[i].ts)) continue;
     Msg& t = m[i];
     for (int k = 0; k < t.nreact; k++) {
       if (!strcmp(t.react[k].emoji, r.emoji)) {
-        if (mine && t.react[k].mine) return true;   // our own reaction is counted once
+        if (mine && t.react[k].mine) return i;   // our own reaction is counted once
         if (t.react[k].count < 255) t.react[k].count++;
         if (mine) t.react[k].mine = 1;
-        return true;
+        return i;
       }
     }
     if (t.nreact < 4) {
@@ -270,9 +279,9 @@ bool apply_reaction(Msg* m, int n, bool channel, bool mine, const char* raw) {
       x.count = 1;
       x.mine = mine;
     }
-    return true;
+    return i;
   }
-  return false;
+  return -1;
 }
 
 static void push(Msg* out, int cap, int& n, const Msg& m) {

@@ -1,6 +1,6 @@
 // Conversation index and message history on SPIFFS (sys::file_*). Plain C++, host-tested.
 //
-// Layout: /m/idx holds every conversation (Conv records); /m/c<hash> (channel) and /m/d<key>
+// Layout: /msg_idx holds every conversation (Conv records); /msg_c<hash> (channel) and /msg_d<key>
 // (direct) hold an append-only log of records. Reactions and delivery updates are appended as
 // their own records and folded into the messages when a history is loaded; the log is rewritten
 // (compacted) once it holds KEEP + SLACK records. Budget: at most KEEP messages per conversation and
@@ -79,8 +79,8 @@ void set_state(Conv* c, uint32_t id, uint8_t state);
 // Loads the last `cap` messages (oldest first) with reactions and states folded; returns n.
 // Compacts the file when it has grown past KEEP + SLACK records.
 int load(Conv* c, Msg* out, int cap);
-// Folds one reaction into an already loaded list; false when no message matches.
-bool apply_reaction(Msg* msgs, int n, bool channel, bool mine, const char* raw);
+// Folds one reaction into an already loaded list; returns the message index, -1 when none matches.
+int apply_reaction(Msg* msgs, int n, bool channel, bool mine, const char* raw);
 // One-line preview for a message body ("Vous : ...", replies and reactions read naturally).
 void make_preview(char* out, size_t cap, bool channel, bool out_msg, const char* sender, const char* text);
 }  // namespace msgstore

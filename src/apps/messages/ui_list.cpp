@@ -1,0 +1,303 @@
+// Conversation list, "new conversation" menu and the join / create / contact forms.
+#include "messages_ui.h"
+#include "messages_mesh.h"
+#include "msg_codec.h"
+#include "core/mesh_api.h"
+#include <stdio.h>
+#include <string.h>
+
+namespace msgapp {
+
+static void focus_style(lv_obj_t* o) {
+  lv_obj_set_style_bg_color(o, ui::color::surface2, LV_STATE_FOCUSED);
+  lv_obj_set_style_bg_color(o, ui::color::surface2, LV_STATE_PRESSED);
+  lv_obj_set_style_outline_width(o, 2, LV_STATE_FOCUS_KEY);
+  lv_obj_set_style_outline_color(o, ui::color::accent, LV_STATE_FOCUS_KEY);
+}
+
+static lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, lv_color_t color) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_label_set_text(l, text);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, color, 0);
+  return l;
+}
+
+// ---------------------------------------------------------------- list
+static void row_cb(lv_event_t* e) { open_chat((Conv*)lv_event_get_user_data(e)); }
+
+static lv_obj_t* conv_row(lv_obj_t* list, Conv* c) {
+  bool channel = c->kind == msgstore::CH;
+  bool unread = c->unread > 0 && c->notify != msgstore::NOTIFY_MUTE;
+  lv_obj_t* r = lv_obj_create(list);
+  lv_obj_remove_style_all(r);
+  lv_obj_set_size(r, lv_pct(100), 44);
+  lv_obj_set_style_pad_hor(r, 8, 0);
+  lv_obj_set_style_radius(r, 8, 0);
+  lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(r, ui::color::surface, 0);
+  focus_style(r);
+  lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(r, 8, 0);
+  lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+  avatar(r, c->name, channel, 30);
+
+  lv_obj_t* mid = lv_obj_create(r);
+  lv_obj_remove_style_all(mid);
+  lv_obj_set_flex_grow(mid, 1);
+  lv_obj_set_height(mid, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(mid, 1, 0);
+  lv_obj_remove_flag(mid, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* name = label(mid, c->name, ui::font_body, ui::color::text);
+  lv_obj_set_size(name, lv_pct(100), lv_font_get_line_height(ui::font_body));
+  lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+  const char* pv = c->preview[0] ? c->preview : "Aucun message";
+  lv_obj_t* prev = label(mid, pv, ui::font_small, unread ? ui::color::text : c->preview[0] ? ui::color::text_dim : ui::color::text_faint);
+  lv_obj_set_size(prev, lv_pct(100), lv_font_get_line_height(ui::font_small));
+  lv_label_set_long_mode(prev, LV_LABEL_LONG_DOT);
+
+  lv_obj_t* right = lv_obj_create(r);
+  lv_obj_remove_style_all(right);
+  lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+  lv_obj_set_style_pad_row(right, 3, 0);
+  lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
+  char t[24] = "";
+  if (c->last) format_ago(c->last, t, sizeof t);
+  label(right, t, ui::font_small, unread ? ui::color::accent : ui::color::text_faint);
+  if (c->notify == msgstore::NOTIFY_MUTE) {
+    label(right, LV_SYMBOL_MUTE, ui::font_small, ui::color::text_faint);
+  } else if (c->unread) {
+    char n[12];
+    if (c->unread_mentions) snprintf(n, sizeof n, "@ %u", c->unread > 99 ? 99 : c->unread);
+    else snprintf(n, sizeof n, "%u", c->unread > 99 ? 99 : c->unread);
+    pill(right, n, c->notify == msgstore::NOTIFY_ALL || c->unread_mentions);
+  } else {
+    label(right, " ", ui::font_small, ui::color::text_faint);   // keeps the time on the same baseline
+  }
+  lv_obj_add_event_cb(r, row_cb, LV_EVENT_CLICKED, c);
+  lv_obj_set_user_data(r, c);
+  lv_group_add_obj(ui::group(), r);
+  return r;
+}
+
+static lv_obj_t* g_list;
+
+void build_list(lv_obj_t* root) {
+  lv_obj_t* h = ui::header(root, "Messages");
+  lv_obj_t* add = icon_button(h, LV_SYMBOL_PLUS, [](lv_event_t*) { g_conv = nullptr; show(View::NewMenu); }, nullptr);
+  g_list = screen_column(root);
+  int order[msgstore::MAX_CONVS];
+  int n = msgstore::sorted(order, msgstore::MAX_CONVS);
+  lv_obj_t* first = nullptr;
+  lv_obj_t* focus = nullptr;
+  for (int i = 0; i < n; i++) {
+    Conv* c = msgstore::at(order[i]);
+    if (c->kind == msgstore::CH && channel_slot(c) < 0) continue;   // channel left from the phone app
+    lv_obj_t* r = conv_row(g_list, c);
+    if (!first) first = r;
+    if (c == g_conv) focus = r;
+  }
+  if (!first) {
+    ui::empty_state(g_list, LV_SYMBOL_ENVELOPE, "Aucune conversation",
+                    "Rejoignez un canal ou écrivez à un contact avec le bouton +.");
+    ui::focus(add);
+    return;
+  }
+  ui::focus(focus ? focus : first);
+  if (focus) lv_obj_scroll_to_view(focus, LV_ANIM_OFF);
+}
+
+void list_refresh() {
+  if (g_view != View::List || !g_root) return;
+  lv_obj_t* f = lv_group_get_focused(ui::group());
+  Conv* keep = f ? (Conv*)lv_obj_get_user_data(f) : nullptr;
+  Conv* saved = g_conv;
+  g_conv = keep;
+  show(View::List);
+  g_conv = saved;
+}
+
+// ---------------------------------------------------------------- new conversation
+static void go(lv_event_t* e) { show((View)(intptr_t)lv_event_get_user_data(e)); }
+
+void build_new_menu(lv_obj_t* root) {
+  ui::header(root, "Nouvelle conversation");
+  lv_obj_t* col = screen_column(root);
+  lv_obj_t* first = ui::row(col, "#", "Rejoindre un canal public", "Par son nom, par exemple #brussels", nullptr, go, (void*)(intptr_t)View::JoinHashtag);
+  ui::row(col, LV_SYMBOL_DOWNLOAD, "Rejoindre un canal privé", "Avec la clé qu’on vous a partagée", nullptr, go, (void*)(intptr_t)View::JoinKey);
+  ui::row(col, LV_SYMBOL_PLUS, "Créer un canal privé", "Une clé neuve, à partager par QR code", nullptr, go, (void*)(intptr_t)View::CreatePrivate);
+  ui::row(col, LV_SYMBOL_ENVELOPE, "Message direct", "Écrire à un de vos contacts", nullptr, go, (void*)(intptr_t)View::Contacts);
+  ui::focus(first);
+}
+
+// Shared form scaffolding: a column with fields, a hint and one primary button.
+static lv_obj_t* g_f1;
+static lv_obj_t* g_f2;
+
+static lv_obj_t* field_label(lv_obj_t* col, const char* text) {
+  lv_obj_t* l = label(col, text, ui::font_small, ui::color::text_dim);
+  lv_obj_set_style_pad_left(l, 2, 0);
+  lv_obj_set_style_pad_top(l, 2, 0);
+  return l;
+}
+
+static lv_obj_t* submit_row(lv_obj_t* col, const char* text, lv_event_cb_t cb) {
+  lv_obj_t* r = lv_obj_create(col);
+  lv_obj_remove_style_all(r);
+  lv_obj_set_size(r, lv_pct(100), LV_SIZE_CONTENT);
+  lv_obj_set_style_pad_top(r, 4, 0);
+  lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(r, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  return ui::button(r, text, true, cb, nullptr);
+}
+
+static void enter_submits(lv_obj_t* ta, lv_event_cb_t cb) {
+  lv_obj_add_event_cb(ta, cb, LV_EVENT_READY, nullptr);
+}
+
+static bool open_channel_named(const char* name) {
+  mesh_api::Channel ch;
+  for (int i = 0; mesh_api::channel_at(i, ch); i++) {
+    if (!strcmp(ch.name, name)) { open_chat(msgstore::add_channel(name)); return true; }
+  }
+  return false;
+}
+
+static void join_hashtag_cb(lv_event_t*) {
+  char name[32];
+  msg::hashtag_name(lv_textarea_get_text(g_f1), name, sizeof name);
+  if (strlen(name) < 2) { ui::toast("Donnez un nom au canal", ui::Toast::Warn); return; }
+  if (open_channel_named(name)) return;   // already joined
+  if (!mesh_api::channel_add(name, nullptr)) { ui::toast("Plus de place pour un canal", ui::Toast::Error); return; }
+  ui::toast("Canal rejoint", ui::Toast::Ok);
+  open_channel_named(name);
+}
+
+void build_join_hashtag(lv_obj_t* root) {
+  ui::header(root, "Canal public");
+  lv_obj_t* col = screen_column(root);
+  field_label(col, "Nom du canal");
+  g_f1 = ui::textarea(col, "#brussels", true);
+  lv_textarea_set_max_length(g_f1, 30);
+  enter_submits(g_f1, join_hashtag_cb);
+  g_f2 = hint(col, "");
+  // what will be joined, as the name is normalised (lower case, dashes)
+  auto preview = [](lv_event_t*) {
+    char name[32];
+    msg::hashtag_name(lv_textarea_get_text(g_f1), name, sizeof name);
+    char t[128];
+    if (strlen(name) < 2) snprintf(t, sizeof t, "La clé découle du nom : quiconque connaît le nom lit et écrit ce canal.");
+    else snprintf(t, sizeof t, "Vous rejoindrez %s. Quiconque connaît ce nom lit et écrit ce canal.", name);
+    lv_label_set_text(g_f2, t);
+  };
+  lv_obj_add_event_cb(g_f1, preview, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_send_event(g_f1, LV_EVENT_VALUE_CHANGED, nullptr);
+  submit_row(col, "Rejoindre", join_hashtag_cb);
+  ui::focus(g_f1);
+}
+
+static void join_key_cb(lv_event_t*) {
+  const char* name = lv_textarea_get_text(g_f1);
+  char b64[64];
+  if (!*name) { ui::toast("Donnez un nom au canal", ui::Toast::Warn); ui::focus(g_f1); return; }
+  if (!msg::normalize_psk(lv_textarea_get_text(g_f2), b64, sizeof b64)) {
+    ui::toast("Clé invalide : 16 ou 32 octets en base64 ou en hexadécimal", ui::Toast::Error);
+    ui::focus(g_f2);
+    return;
+  }
+  char nm[32];
+  snprintf(nm, sizeof nm, "%s", name);
+  if (open_channel_named(nm)) { ui::toast("Ce canal existe déjà", ui::Toast::Warn); return; }
+  if (!mesh_api::channel_add(nm, b64)) { ui::toast("Plus de place pour un canal", ui::Toast::Error); return; }
+  ui::toast("Canal rejoint", ui::Toast::Ok);
+  open_channel_named(nm);
+}
+
+void build_join_key(lv_obj_t* root) {
+  ui::header(root, "Canal privé");
+  lv_obj_t* col = screen_column(root);
+  field_label(col, "Nom");
+  g_f1 = ui::textarea(col, "Club radio", true);
+  lv_textarea_set_max_length(g_f1, 30);
+  field_label(col, "Clé partagée");
+  g_f2 = ui::textarea(col, "base64 ou hexadécimal", true);
+  lv_obj_set_style_text_font(g_f2, ui::font_small, 0);
+  lv_textarea_set_max_length(g_f2, 88);
+  enter_submits(g_f2, join_key_cb);
+  submit_row(col, "Rejoindre", join_key_cb);
+  ui::focus(g_f1);
+}
+
+char g_share_name[32];
+int g_share_slot = -1;
+
+static void create_cb(lv_event_t*) {
+  const char* name = lv_textarea_get_text(g_f1);
+  if (!*name) { ui::toast("Donnez un nom au canal", ui::Toast::Warn); return; }
+  char nm[32];
+  snprintf(nm, sizeof nm, "%s", name);
+  if (nm[0] == '#') { ui::toast("Un nom en # désigne un canal public", ui::Toast::Warn); return; }
+  mesh_api::Channel ch;
+  for (int i = 0; mesh_api::channel_at(i, ch); i++)
+    if (!strcmp(ch.name, nm)) { ui::toast("Ce nom est déjà pris", ui::Toast::Warn); return; }
+  uint8_t key[16];
+  char b64[32];
+  msgmesh::random_bytes(key, sizeof key);
+  msg::base64_encode(key, sizeof key, b64, sizeof b64);
+  if (!mesh_api::channel_add(nm, b64)) { ui::toast("Plus de place pour un canal", ui::Toast::Error); return; }
+  Conv* c = msgstore::add_channel(nm);
+  snprintf(g_share_name, sizeof g_share_name, "%s", nm);
+  g_share_slot = channel_slot(c);
+  g_conv = c;
+  show(View::ShareKey);
+}
+
+void build_create_private(lv_obj_t* root) {
+  ui::header(root, "Créer un canal");
+  lv_obj_t* col = screen_column(root);
+  field_label(col, "Nom");
+  g_f1 = ui::textarea(col, "Famille, Club vélo…", true);
+  lv_textarea_set_max_length(g_f1, 30);
+  enter_submits(g_f1, create_cb);
+  hint(col, "Une clé aléatoire est créée sur l’appareil. Seuls ceux qui la reçoivent pourront lire ce canal.");
+  submit_row(col, "Créer", create_cb);
+  ui::focus(g_f1);
+}
+
+// ---------------------------------------------------------------- contacts
+static void contact_cb(lv_event_t* e) {
+  int i = (int)(intptr_t)lv_event_get_user_data(e);
+  mesh_api::Contact ct;
+  if (!mesh_api::contact_at(i, ct)) return;
+  open_chat(msgstore::add_dm(ct.pub_key, ct.name));
+}
+
+void build_contacts(lv_obj_t* root) {
+  ui::header(root, "Message direct");
+  lv_obj_t* col = screen_column(root);
+  lv_obj_t* first = nullptr;
+  mesh_api::Contact ct;
+  for (int i = 0; mesh_api::contact_at(i, ct); i++) {
+    if (ct.type != mesh_api::TYPE_CHAT) continue;
+    char detail[40];
+    if (ct.path_len < 0) snprintf(detail, sizeof detail, "Chemin inconnu");
+    else if (ct.path_len == 0) snprintf(detail, sizeof detail, "À portée directe");
+    else snprintf(detail, sizeof detail, "%d saut%s", ct.path_len, ct.path_len > 1 ? "s" : "");
+    lv_obj_t* r = ui::row(col, nullptr, ct.name, detail, nullptr, contact_cb, (void*)(intptr_t)i);
+    lv_obj_t* av = avatar(r, ct.name, false, 26);
+    lv_obj_move_to_index(av, 0);
+    if (!first) first = r;
+  }
+  if (!first) {
+    ui::empty_state(col, LV_SYMBOL_ENVELOPE, "Aucun contact",
+                    "Les contacts apparaissent quand leurs annonces sont reçues. Patientez ou envoyez la vôtre.");
+    return;
+  }
+  ui::focus(first);
+}
+}  // namespace msgapp

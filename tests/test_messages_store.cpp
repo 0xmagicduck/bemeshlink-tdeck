@@ -57,7 +57,7 @@ int main() {
   flush(true);
   int saved = count();
   // simulate reboot by re-reading the file into a fresh state: begin() is idempotent, so check the bytes
-  assert(g_fs.count("/m/idx") && g_fs["/m/idx"].size() == 8 + saved * sizeof(Conv));
+  assert(g_fs.count("/msg_idx") && g_fs["/msg_idx"].size() == 8 + saved * sizeof(Conv));
   Conv* keep = ch;
   remove(dm);
   assert(keep == find_channel("#belgium") && !find_dm(key));   // other pointers unaffected
@@ -91,7 +91,7 @@ int main() {
   }
   assert(total_bytes() <= BUDGET);
   uint32_t on_disk = 0;
-  for (auto& f : g_fs) if (f.first != "/m/idx") on_disk += (uint32_t)f.second.size();
+  for (auto& f : g_fs) if (f.first != "/msg_idx") on_disk += (uint32_t)f.second.size();
   assert(on_disk == total_bytes());
 
   // sorting by last activity, removal
@@ -116,6 +116,8 @@ int main() {
   char pv[64];
   make_preview(pv, sizeof pv, true, false, "Marie", "ligne 1\nligne 2");
   assert(!strcmp(pv, "Marie : ligne 1 ligne 2"));
+  make_preview(pv, sizeof pv, false, false, nullptr, "@[Tom] et @[Marie] ok");
+  assert(!strcmp(pv, "@Tom et @Marie ok"));
   puts("messages store ok");
   return 0;
 }
