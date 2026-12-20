@@ -276,13 +276,15 @@ int trace_size_code(int hash_bytes) { return hash_bytes >= 2 ? 1 : 0; }
 int trace_path(const uint8_t* path, int hops, int hb, const uint8_t dest[32], bool include_dest, uint8_t* out, int cap) {
   if (hops < 0 || hb < 1 || hb > 3) return 0;
   int e = 1 << trace_size_code(hb);
-  int entries = 2 * hops + (include_dest ? 1 : 0);
+  // Out and back; without the destination the last repeater turns the trace around.
+  int back = include_dest ? hops : hops - 1;
+  int entries = hops + (include_dest ? 1 : 0) + (back > 0 ? back : 0);
   if (entries == 0) return 0;
   if (entries > TRACE_MAX || entries * e > cap) return -1;
   int o = 0;
   for (int i = 0; i < hops; i++, o += e) memcpy(out + o, path + i * hb, e);
   if (include_dest) { memcpy(out + o, dest, e); o += e; }
-  for (int i = hops - 1; i >= 0; i--, o += e) memcpy(out + o, path + i * hb, e);
+  for (int i = back - 1; i >= 0; i--, o += e) memcpy(out + o, path + i * hb, e);
   return o;
 }
 

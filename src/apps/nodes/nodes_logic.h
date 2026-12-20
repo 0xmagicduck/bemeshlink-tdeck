@@ -68,7 +68,7 @@ constexpr int TRACE_MAX = 64;
 // Trace hash size code for a contact path: hash bytes 1 -> 0, 2 or 3 -> 1 (2 bytes).
 int trace_size_code(int path_hash_bytes);
 // Builds out -> [dest] -> back from the contact's out_path (hops entries of hash_bytes each).
-// include_dest: the destination forwards traces (repeaters). Returns bytes written, 0 if nothing
+// include_dest: the destination forwards traces (repeaters); otherwise the last repeater turns it. Returns bytes written, 0 if nothing
 // to trace, -1 if too long. Entries are 1 << size_code bytes.
 int trace_path(const uint8_t* out_path, int hops, int hash_bytes, const uint8_t dest_key[32],
                bool include_dest, uint8_t* out, int cap);

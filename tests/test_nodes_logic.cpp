@@ -169,7 +169,9 @@ static void test_trace() {
   uint8_t tp[64];
   int n = trace_path(path, 2, 1, dest, true, tp, sizeof tp);
   assert(n == 5 && tp[0] == 0xA1 && tp[1] == 0xB2 && tp[2] == 0xD0 && tp[3] == 0xB2 && tp[4] == 0xA1);
-  assert(trace_path(path, 2, 1, dest, false, tp, sizeof tp) == 4);
+  n = trace_path(path, 2, 1, dest, false, tp, sizeof tp);   // A B A: B turns it around
+  assert(n == 3 && tp[0] == 0xA1 && tp[1] == 0xB2 && tp[2] == 0xA1);
+  assert(trace_path(path, 1, 1, dest, false, tp, sizeof tp) == 1);
   assert(trace_path(path, 0, 1, dest, false, tp, sizeof tp) == 0);
   assert(trace_path(path, 0, 1, dest, true, tp, sizeof tp) == 1);
   uint8_t path3[6] = {1, 2, 3, 4, 5, 6};   // 3-byte hashes are traced as 2-byte entries

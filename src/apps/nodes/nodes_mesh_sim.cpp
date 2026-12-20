@@ -70,6 +70,17 @@ void boot() {}
 
 void loop() {
   uint32_t now = sys::millis();
+  static bool announced;   // BML_NODES_NEW: a repeater is discovered 2 s in
+  if (!announced && now > 3000 && getenv("BML_NODES_NEW")) {
+    announced = true;
+    static mesh_api::Contact c;
+    memset(&c, 0, sizeof c);
+    snprintf(c.name, sizeof c.name, "BE-BRU-Cinquantenaire");
+    c.type = mesh_api::TYPE_REPEATER;
+    mesh_api::Event ev{};
+    ev.type = mesh_api::EV_CONTACT; ev.contact = &c; ev.is_new = true; ev.hops = 2;
+    mesh_api::sim_emit(ev);
+  }
   if (g_trace_due && (int32_t)(now - g_trace_due) >= 0) {
     g_trace_due = 0;
     uint8_t raw[96];

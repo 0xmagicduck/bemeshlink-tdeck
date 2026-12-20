@@ -117,7 +117,6 @@ static void on_fav(lv_event_t* e) {
   lv_obj_t* sw = lv_event_get_target_obj(e);
   bool on = lv_obj_has_state(sw, LV_STATE_CHECKED);
   if (!mesh_api::contact_set_favourite(g_key, on)) ui::toast("Impossible de modifier ce nœud", ui::Toast::Error);
-  else go(V_DETAIL);   // the avatar ring follows
 }
 
 static void on_reset_path(lv_event_t*) {
@@ -595,6 +594,13 @@ static void build_trace(lv_obj_t* root) {
     trace_step(steps, nm, hx, true, r.snr[i], false, false);
   }
   trace_step(steps, "Moi", nullptr, true, r.snr[r.hops], true, true);
+  if (c.type != mesh_api::TYPE_REPEATER) {   // rooms and sensors don't relay by default
+    lv_obj_t* n = label(col, c.type == mesh_api::TYPE_ROOM ? "Un salon ne relaie pas : la trace fait demi-tour au dernier répéteur."
+                                                           : "Ce nœud ne relaie pas : la trace fait demi-tour au dernier répéteur.",
+                        ui::font_small, ui::color::text_faint);
+    lv_obj_set_width(n, lv_pct(100));
+    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+  }
   lv_obj_t* again = ui::button(col, "Relancer", false, on_trace_again, nullptr);
   lv_obj_set_width(again, lv_pct(100));
   kfocus(lv_group_get_obj_by_index(ui::group(), 0));

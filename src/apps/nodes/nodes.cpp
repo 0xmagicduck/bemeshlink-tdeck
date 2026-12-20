@@ -226,6 +226,13 @@ static const char* SORT_LABEL[S_COUNT] = {"Récents", "Distance", "Nom"};
 
 static void rebuild_list_keep_focus();
 
+// Remembers the focused contact row so the rebuilt list lands on it again.
+static void remember_focus() {
+  lv_obj_t* f = lv_group_get_focused(ui::group());
+  int i = f && g_list && lv_obj_get_parent(f) == g_list ? (int)(intptr_t)lv_obj_get_user_data(f) - 1 : -1;
+  if (i >= 0 && i < g_n) { memcpy(g_focus_key, g_all[i].pub_key, 32); g_has_focus_key = true; }
+}
+
 static void on_row_key(lv_event_t* e) {
   uint32_t k = lv_event_get_key(e);
   size_t len = strlen(g_query);
@@ -372,6 +379,7 @@ static void on_sort(lv_event_t*) {
 
 static void on_clear_search(lv_event_t*) {
   g_query[0] = 0;
+  g_has_focus_key = false;
   g_start = 0;
   go(V_LIST);
 }
@@ -449,8 +457,8 @@ static void search_bar(lv_obj_t* root, int results) {
   lv_obj_t* qrow = hstack(bar, 1);
   lv_obj_set_flex_grow(qrow, 1);
   lv_obj_t* ql = label(qrow, g_query, ui::font_body, ui::color::text);
-  lv_obj_set_style_max_width(ql, 170, 0);
-  lv_label_set_long_mode(ql, LV_LABEL_LONG_DOT);
+  lv_label_set_long_mode(ql, LV_LABEL_LONG_CLIP);   // 23 chars at most, fits beside the count
+  lv_obj_set_style_max_width(ql, 180, 0);
   lv_obj_t* caret = lv_obj_create(qrow);
   lv_obj_remove_style_all(caret);
   lv_obj_set_size(caret, 2, 16);
@@ -602,6 +610,7 @@ static void build(View v) {
 static void create(lv_obj_t* root) {
   g_root = root;
   g_start = 0;
+  g_query[0] = 0;
   g_sort = (Sort)settings::get_int("nodes_sort", S_RECENT);
   if (g_sort >= S_COUNT) g_sort = S_RECENT;
   g_direct = false;
@@ -628,7 +637,7 @@ static void destroy() {
 
 static bool on_back() {
   if (g_view == V_LIST) {
-    if (*g_query) { g_query[0] = 0; go(V_LIST); return true; }   // back first clears the search
+    if (*g_query) { remember_focus(); g_query[0] = 0; go(V_LIST); return true; }   // back first clears the search
     return false;
   }
   View to = V_LIST;
@@ -678,9 +687,7 @@ static void bg_loop() {
 }
 
 static void rebuild_list_keep_focus() {
-  lv_obj_t* f = lv_group_get_focused(ui::group());
-  int i = f && g_list && lv_obj_get_parent(f) == g_list ? (int)(intptr_t)lv_obj_get_user_data(f) - 1 : -1;
-  if (i >= 0 && i < g_n) { memcpy(g_focus_key, g_all[i].pub_key, 32); g_has_focus_key = true; }
+  remember_focus();
   build(V_LIST);
 }
 
