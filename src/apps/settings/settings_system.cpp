@@ -11,9 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
-#if __has_include("core/storage.h")
 #include "core/storage.h"
-#endif
 
 namespace setui {
 
@@ -39,9 +37,8 @@ static void timeout_step(int d) {
 }
 
 static void kbd_step(int d) {
-  int i = setlogic::kbd_index((uint8_t)settings::get_int("kbd_light", setlogic::KBD_LEVELS[0])) + d;
+  int i = setlogic::kbd_index(power::keyboard_light()) + d;
   if (i < 0 || i >= setlogic::KBD_COUNT) return;
-  settings::set_int("kbd_light", setlogic::KBD_LEVELS[i]);
   power::set_keyboard_light(setlogic::KBD_LEVELS[i]);
   lv_label_set_text(d_kbd, setlogic::KBD_NAMES[i]);
   stepper_limits(d_kbd, i == 0, i == setlogic::KBD_COUNT - 1);
@@ -83,7 +80,7 @@ void build_display() {
                       [](lv_event_t*) { timeout_step(1); });
   int ti = setlogic::timeout_index(power::screen_timeout_s());
   stepper_limits(d_timeout, ti == 0, ti == setlogic::TIMEOUT_COUNT - 1);
-  int k = setlogic::kbd_index((uint8_t)settings::get_int("kbd_light", setlogic::KBD_LEVELS[0]));
+  int k = setlogic::kbd_index(power::keyboard_light());
   d_kbd = stepper(col, "Clavier éclairé", setlogic::KBD_NAMES[k], [](lv_event_t*) { kbd_step(-1); },
                   [](lv_event_t*) { kbd_step(1); });
   stepper_limits(d_kbd, k == 0, k == setlogic::KBD_COUNT - 1);
@@ -153,7 +150,7 @@ void build_gps() {
 }
 
 // ---------------- Stockage ----------------
-static lv_obj_t* usage_card(lv_obj_t* col, const char* caption, uint32_t used, uint32_t total, const char* what) {
+static lv_obj_t* usage_card(lv_obj_t* col, const char* caption, uint64_t used, uint64_t total, const char* what) {
   lv_obj_t* c = ui::card(col);
   lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_style_pad_all(c, 10, 0);
@@ -201,12 +198,9 @@ void build_storage() {
   } else {
     ui::empty_state(col, LV_SYMBOL_WARNING, "Mémoire illisible", "Le système de fichiers ne répond pas. Redémarrez l’appareil.");
   }
-#ifdef BML_STORAGE_SD_INFO
-  // shortcut: expects core/storage.h to define BML_STORAGE_SD_INFO with sd_mounted/sd_total/sd_used.
   ui::section(col, "Carte SD");
-  if (storage::sd_mounted()) usage_card(col, "Carte SD", storage::sd_used(), storage::sd_total(), nullptr);
-  else hint(col, "Aucune carte détectée.");
-#endif
+  if (storage::begin()) usage_card(col, "Carte SD", storage::used_bytes(), storage::total_bytes(), "Cartes hors ligne et traces");
+  else hint(col, "Aucune carte détectée. Insérez une carte FAT32 : la carte hors ligne s’y enregistre.");
 }
 
 // ---------------- À propos ----------------

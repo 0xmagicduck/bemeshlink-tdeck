@@ -10,6 +10,7 @@
 #include "MyMesh.h"
 #include "hal/hal.h"
 #include "ui/ui.h"
+#include "core/storage.h"
 #include "core/net.h"
 #include "core/power.h"
 #include "core/mesh_api.h"
@@ -53,6 +54,8 @@ void setup() {
 
   STAGE("storage (formats on first boot)");
   SPIFFS.begin(true);
+  STAGE("sd card");
+  storage::begin();   // FAT card on the shared SPI bus; apps call begin() again to catch a late card
   store.begin();
   STAGE("mesh");
   the_mesh.begin();

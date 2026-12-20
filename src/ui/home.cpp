@@ -203,10 +203,9 @@ void home_build(lv_obj_t* root) {
   lv_obj_remove_style_all(hero);
   lv_obj_set_size(hero, lv_pct(100), 98);
   lv_obj_remove_flag(hero, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_add_flag(hero, LV_OBJ_FLAG_OVERFLOW_VISIBLE);   // the clock sits at y -6: keep its glyph tops
 
   g_clock = label(hero, "", font_hero, color::text);
-  lv_obj_set_pos(g_clock, PAD - 2, -6);   // cap top on the right column's cap line
+  lv_obj_set_pos(g_clock, PAD - 2, 3);   // cap top on the right column's cap line (measured in the sim)
   g_date = label(hero, "", font_small, color::text_dim);
   lv_obj_set_pos(g_date, PAD, 50);
 

@@ -26,7 +26,9 @@ uint8_t battery_percent() { return 68; }
 bool on_usb() { return false; }
 uint8_t brightness() { return g_b; }
 void set_brightness(uint8_t l) { g_b = l; }
-void set_keyboard_light(uint8_t) {}
+static uint8_t g_k = 64;
+uint8_t keyboard_light() { return g_k; }
+void set_keyboard_light(uint8_t l) { g_k = l; }
 uint16_t screen_timeout_s() { return g_t; }
 void set_screen_timeout_s(uint16_t s) { g_t = s; }
 void screen_wake() {}

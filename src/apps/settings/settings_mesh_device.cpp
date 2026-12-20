@@ -6,10 +6,31 @@
 #include "settings_mesh.h"
 #include "core/mesh_bridge.h"
 #include "core/settings.h"
+#include <SHA256.h>
 
 extern MultiSerialInterface interface_manager;   // main.cpp
 
 namespace sethw {
+
+void default_scope(char* out, size_t n) { snprintf(out, n, "%s", MeshApiBridge::prefs().default_scope_name); }
+
+// What CMD_SET_DEFAULT_FLOOD_SCOPE stores: the name and the key of "#name" (TransportKeyStore::getAutoKeyFor).
+void set_default_scope(const char* region) {
+  NodePrefs& p = MeshApiBridge::prefs();
+  memset(p.default_scope_name, 0, sizeof p.default_scope_name);
+  memset(p.default_scope_key, 0, sizeof p.default_scope_key);
+  if (region && *region) {
+    snprintf(p.default_scope_name, sizeof p.default_scope_name, "%s", region);
+    char tag[33];
+    snprintf(tag, sizeof tag, "#%s", region);
+    uint8_t h[32];
+    SHA256 sha;
+    sha.update(tag, strlen(tag));
+    sha.finalize(h, sizeof h);
+    memcpy(p.default_scope_key, h, sizeof p.default_scope_key);
+  }
+  MeshApiBridge::save_prefs();
+}
 
 bool ble_enabled() { return interface_manager.isBluetoothEnabled(); }
 

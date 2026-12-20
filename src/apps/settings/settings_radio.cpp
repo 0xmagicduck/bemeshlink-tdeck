@@ -2,6 +2,7 @@
 #include "settings_ui.h"
 #include "settings_logic.h"
 #include "core/mesh_api.h"
+#include "settings_mesh.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -53,6 +54,29 @@ static void preset_apply(bool yes, void*) {
   go(P_RADIO);
 }
 
+// Default scope: the region every flood uses unless a channel asks otherwise.
+static lv_obj_t *s_scope_ta, *s_scope_msg;
+
+static void scope_status(const char* region) {
+  if (region[0]) lv_label_set_text_fmt(s_scope_msg, "Région #%s. Les canaux réglés sur « Réglage du nœud » l’utilisent ; "
+                                       "les relais d’autres régions ne répètent pas.", region);
+  else lv_label_set_text(s_scope_msg, "Tout le réseau : tous les relais répètent. Exemples de régions : be, be-bru.");
+  lv_obj_set_style_text_color(s_scope_msg, ui::color::text_faint, 0);
+}
+
+static void scope_save(lv_event_t*) {
+  char region[31];
+  if (!setlogic::region_normalize(lv_textarea_get_text(s_scope_ta), region, sizeof region)) {
+    lv_label_set_text(s_scope_msg, "Lettres sans accent, chiffres et tirets uniquement, 30 caractères au plus.");
+    lv_obj_set_style_text_color(s_scope_msg, ui::color::danger, 0);
+    return;
+  }
+  sethw::set_default_scope(region);
+  lv_textarea_set_text(s_scope_ta, region);
+  scope_status(region);
+  ui::toast(region[0] ? "Portée enregistrée" : "Portée : tout le réseau");
+}
+
 static void preset_cb(lv_event_t* e) {
   s_pick = (int)(intptr_t)lv_event_get_user_data(e);
   const setlogic::Preset& p = setlogic::PRESETS[s_pick];
@@ -98,6 +122,18 @@ void build_radio() {
   int txv = s_tx >= 0 ? s_tx : r.tx_power_dbm;
   stepper_limits(s_tx_label, txv <= setlogic::TX_MIN, txv >= setlogic::TX_MAX);
   hint(col, "22 dBm, soit environ 160 mW, est le maximum du T-Deck. Baissez si vos voisins sont tout proches.");
+
+  ui::section(col, "Portée par défaut");
+  char scope[31];
+  sethw::default_scope(scope, sizeof scope);
+  s_scope_ta = ui::textarea(col, "Vide : tout le réseau", true);
+  lv_textarea_set_max_length(s_scope_ta, 31);
+  lv_textarea_set_text(s_scope_ta, scope);
+  lv_obj_add_event_cb(s_scope_ta, scope_save, LV_EVENT_READY, nullptr);
+  s_scope_msg = label(col, "", ui::font_small, ui::color::text_faint);
+  lv_label_set_long_mode(s_scope_msg, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(s_scope_msg, lv_pct(100));
+  scope_status(scope);
 
   // Back from the custom page: keep its row focused.
   if (page_before() == P_RADIO_CUSTOM) {

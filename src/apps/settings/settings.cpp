@@ -238,8 +238,6 @@ static bool on_back() {
 
 static void boot() {
   sethw::ble_apply_saved();
-  int kbd = settings::get_int("kbd_light", -1);
-  if (kbd >= 0) power::set_keyboard_light((uint8_t)kbd);
 }
 }  // namespace setui
 

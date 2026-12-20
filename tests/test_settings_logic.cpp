@@ -10,10 +10,10 @@ int main() {
   char b[160];
 
   // presets
-  assert(preset_match(869.618f, 62.5f, 8, 5) == PRESET_DEFAULT);
+  assert(preset_match(869.618f, 62.5f, 8, 8) == PRESET_DEFAULT);   // MeshCore EU/UK Narrow
   assert(!strcmp(PRESETS[PRESET_DEFAULT].name, "Belgique"));
-  assert(preset_match(869.618f, 62.5f, 8, 8) == 1);
-  assert(preset_match(869.525f, 250.f, 11, 5) == 2);
+  assert(preset_match(869.618f, 62.5f, 8, 5) == -1);
+  assert(preset_match(869.525f, 250.f, 11, 5) == 1);
   assert(preset_match(869.62f, 62.5f, 8, 5) == -1);
   for (int i = 0; i < PRESET_COUNT; i++) {
     const Preset& p = PRESETS[i];
@@ -77,6 +77,7 @@ int main() {
   fmt_bytes(b, sizeof b, 812); assert(!strcmp(b, "812 o"));
   fmt_bytes(b, sizeof b, 182000); assert(!strcmp(b, "178 Ko"));
   fmt_bytes(b, sizeof b, 1258291); assert(!strcmp(b, "1,2 Mo"));
+  fmt_bytes(b, sizeof b, 15900000000ULL); assert(!strcmp(b, "14,8 Go"));   // SD cards pass 4 GB
   fmt_bytes(b, sizeof b, 3 * 1048576); assert(!strcmp(b, "3 Mo"));
   fmt_duration(b, sizeof b, 45); assert(!strcmp(b, "45 s"));
   fmt_duration(b, sizeof b, 754); assert(!strcmp(b, "12 min"));
@@ -104,5 +105,12 @@ int main() {
   assert(!normalize_base_url("bemeshlink.app", b, sizeof b));
   assert(!normalize_base_url("https://", b, sizeof b));
   assert(!normalize_base_url("https://a b", b, sizeof b));
+
+  // default scope region
+  assert(region_normalize(" #BE-Bru ", b, sizeof b) && !strcmp(b, "be-bru"));
+  assert(region_normalize("", b, sizeof b) && !strcmp(b, ""));
+  assert(!region_normalize("bé", b, sizeof b));
+  assert(!region_normalize("a234567890123456789012345678901", b, sizeof b));   // 31 > MeshCore's 30
+  assert(region_normalize("a23456789012345678901234567890", b, sizeof b));
   return 0;
 }

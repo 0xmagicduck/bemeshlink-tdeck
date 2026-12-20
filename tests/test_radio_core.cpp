@@ -11,7 +11,7 @@ static void airtime() {
   // Semtech LoRa calculator reference points (explicit header, CRC on).
   assert(lora_airtime_us(10, 7, 125, 5, 8) == 41216);
   assert(lora_airtime_us(51, 12, 125, 5, 8) == 2465792);   // LDRO on at SF12/125
-  // Belgian MeshCore preset: SF8, 62.5 kHz, 4/5, 32-symbol preamble.
+  // SF8, 62.5 kHz (the Belgian bandwidth) at 4/5, 32-symbol preamble.
   assert(meshcore_preamble(8) == 32 && meshcore_preamble(9) == 16);
   assert(lora_airtime_us(50, 8, 62.5f, 5, 32) == 447488);
   assert(meshcore_airtime_ms(50, 8, 62.5f, 5) == 447);

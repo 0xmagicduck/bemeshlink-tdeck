@@ -7,6 +7,8 @@
 #include "settings.h"
 #include "sys.h"
 #include "root_cas.h"
+#include <esp_heap_caps.h>
+#include <mbedtls/platform.h>
 
 namespace net {
 
@@ -68,7 +70,16 @@ static void start_connect() {
   g_connect_started = millis();
 }
 
+// The Arduino SDK pins mbedTLS to internal RAM (CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC). With Wi-Fi, BLE and the
+// display buffers up, ~50 KB is left there and a handshake fails with "Memory allocation failed":
+// TLS buffers go to PSRAM, internal RAM only as a fallback.
+static void* tls_calloc(size_t n, size_t size) {
+  void* p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 void begin() {
+  mbedtls_platform_set_calloc_free(tls_calloc, heap_caps_free);
   settings::get_str("wifi_ssid", g_ssid, sizeof g_ssid);
   settings::get_str("wifi_pass", g_pass, sizeof g_pass);
   g_enabled = settings::get_int("wifi_on", 1);

@@ -9,8 +9,7 @@ namespace setlogic {
 // European MeshCore presets a T-Deck Plus (868 MHz front end) can use. Receivers decode any coding
 // rate (it travels in the LoRa header), but frequency, bandwidth and SF must match the neighbours.
 const Preset PRESETS[] = {
-  {"Belgique", "BeMeshLink, par défaut", 869.618f, 62.5f, 8, 5},
-  {"Europe étroit", "MeshCore EU/UK, Suisse", 869.618f, 62.5f, 8, 8},
+  {"Belgique", "MeshCore EU/UK étroit, par défaut", 869.618f, 62.5f, 8, 8},
   {"Europe large", "Ancien réglage EU/UK", 869.525f, 250.f, 11, 5},
   {"Portugal", "Communauté portugaise", 869.618f, 62.5f, 7, 6},
   {"Slovaquie", "Communauté slovaque", 869.618f, 62.5f, 7, 5},
@@ -158,12 +157,13 @@ int kbd_index(uint8_t level) {
   return best;
 }
 
-void fmt_bytes(char* out, size_t n, uint32_t b) {
+void fmt_bytes(char* out, size_t n, uint64_t b) {
   char num[16];
   if (b < 1024) { snprintf(out, n, "%u o", (unsigned)b); return; }
   if (b < 1024 * 1024) { snprintf(out, n, "%u Ko", (unsigned)((b + 512) / 1024)); return; }
-  fmt_decimal(num, sizeof num, b / 1048576.0, 1);
-  snprintf(out, n, "%s Mo", num);
+  if (b < 1024ULL * 1024 * 1024) { fmt_decimal(num, sizeof num, b / 1048576.0, 1); snprintf(out, n, "%s Mo", num); return; }
+  fmt_decimal(num, sizeof num, b / 1073741824.0, 1);
+  snprintf(out, n, "%s Go", num);
 }
 
 void fmt_duration(char* out, size_t n, uint32_t s) {
@@ -238,4 +238,20 @@ bool normalize_base_url(const char* in, char* out, size_t n) {
   out[len] = 0;
   return true;
 }
+bool region_normalize(const char* in, char* out, size_t n) {
+  if (!in || !out || n < 31) return false;
+  while (*in == ' ' || *in == '#') in++;
+  size_t len = 0;
+  for (; *in; in++) {
+    char c = *in;
+    if (c == ' ') continue;
+    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
+    if (len == 30) return false;
+    out[len++] = c;
+  }
+  out[len] = 0;
+  return true;
+}
+
 }  // namespace setlogic

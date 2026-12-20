@@ -21,6 +21,10 @@ void set_share_location(bool on);
 bool auto_add();                        // add every heard node to contacts
 void set_auto_add(bool on);
 
+// Default flood scope (MeshCore region): channels set to "Réglage du nœud" use it. "" = whole network.
+void default_scope(char* out, size_t n);
+void set_default_scope(const char* region);   // already normalised (setlogic::region_normalize)
+
 const char* meshcore_version();
 uint32_t uptime_s();
 uint32_t heap_total();

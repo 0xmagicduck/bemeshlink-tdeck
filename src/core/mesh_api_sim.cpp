@@ -11,7 +11,7 @@ static int g_ncontacts;
 static Channel g_channels[8];
 static int g_nchannels;
 static SelfInfo g_self;
-static RadioStats g_radio{869.618f, 62.5f, 8, 5, 22, -92.f, 7.25f, 1834, 412, 3};
+static RadioStats g_radio{869.618f, 62.5f, 8, 8, 22, -92.f, 7.25f, 1834, 412, 3};
 struct Sub { Listener fn; void* ctx; };
 static Sub g_subs[12];
 

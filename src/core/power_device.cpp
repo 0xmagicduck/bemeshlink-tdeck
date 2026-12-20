@@ -13,12 +13,22 @@ static uint16_t g_timeout = 60;
 static uint32_t g_last_input;
 static bool g_screen_on = true;
 static bool g_loaded;
+static uint8_t g_kbd = 64;
+
+static void kbd_write(uint8_t level) {   // the keyboard MCU (I2C 0x55) takes 0x01 then a PWM level
+  Wire.beginTransmission(0x55);
+  Wire.write(0x01);
+  Wire.write(level);
+  Wire.endTransmission();
+}
 
 static void load() {
   if (g_loaded) return;
   g_loaded = true;
   g_brightness = settings::get_int("bright", 12);
   g_timeout = settings::get_int("scr_timeout", 60);
+  g_kbd = settings::get_int("kbd_light", 64);
+  kbd_write(g_kbd);   // the keyboard lights itself at power-up: impose ours
   g_last_input = millis();
 }
 
@@ -50,11 +60,12 @@ void set_brightness(uint8_t level) {
   if (g_screen_on) hal::backlight(g_brightness);
 }
 
+uint8_t keyboard_light() { load(); return g_kbd; }
 void set_keyboard_light(uint8_t level) {
-  Wire.beginTransmission(0x55);
-  Wire.write(0x01);
-  Wire.write(level);
-  Wire.endTransmission();
+  load();
+  g_kbd = level;
+  settings::set_int("kbd_light", level);
+  if (g_screen_on) kbd_write(level);
 }
 
 uint16_t screen_timeout_s() { load(); return g_timeout; }
@@ -63,7 +74,7 @@ void set_screen_timeout_s(uint16_t s) { load(); g_timeout = s; settings::set_int
 void screen_wake() {
   load();
   g_last_input = millis();
-  if (!g_screen_on) { g_screen_on = true; hal::backlight(g_brightness); }
+  if (!g_screen_on) { g_screen_on = true; hal::backlight(g_brightness); kbd_write(g_kbd); }
 }
 
 bool screen_on() { return g_screen_on; }
@@ -74,6 +85,7 @@ void tick() {
   if (g_screen_on && g_timeout && millis() - g_last_input > g_timeout * 1000UL) {
     g_screen_on = false;
     hal::backlight(0);
+    kbd_write(0);
   }
 }
 
@@ -81,6 +93,7 @@ void reboot() { ESP.restart(); }
 
 void shutdown() {
   hal::backlight(0);
+  kbd_write(0);
   esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_USER_BTN, 0);
   esp_deep_sleep_start();
 }

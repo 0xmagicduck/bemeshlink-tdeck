@@ -21,6 +21,9 @@ uint32_t random_u32() { return 731402u; }   // fixed so screenshots are stable
 bool share_location() { return g_share; }
 void set_share_location(bool on) { g_share = on; }
 bool auto_add() { return g_auto; }
+static char g_scope[31] = "be";
+void default_scope(char* out, size_t n) { snprintf(out, n, "%s", g_scope); }
+void set_default_scope(const char* r) { snprintf(g_scope, sizeof g_scope, "%s", r); }
 void set_auto_add(bool on) { g_auto = on; }
 const char* meshcore_version() { return "v1.19.0"; }
 uint32_t uptime_s() { return 3 * 3600 + 12 * 60 + sys::millis() / 1000; }
