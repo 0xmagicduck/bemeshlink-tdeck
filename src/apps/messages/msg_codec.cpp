@@ -1,6 +1,7 @@
 // See msg_codec.h and FORMAT.md.
 #include "msg_codec.h"
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <ctype.h>
 
@@ -497,6 +498,74 @@ void hashtag_name(const char* in, char* out, size_t cap) {
   }
   while (o > 1 && out[o - 1] == '-') o--;
   out[o] = 0;
+}
+
+// ---------------------------------------------------------------- links
+static bool url_char(unsigned char c) { return c > 0x20 && c < 0x7F && c != '<' && c != '>' && c != '"'; }
+
+int find_links(const char* text, Link* out, int max) {
+  static const char* const START[] = {"https://", "http://", "meshcore://", "www."};
+  int n = 0;
+  size_t i = 0;
+  while (text[i] && n < max) {
+    unsigned char prev = i ? (unsigned char)text[i - 1] : ' ';
+    size_t pre = 0;
+    bool www = false;
+    if (!isalnum(prev) && !strchr("./@-_:", prev))   // a link starts a word: not "xhttp://", not "a.www.b"
+      for (const char* s : START)
+        if (!strncasecmp(text + i, s, strlen(s))) { pre = strlen(s); www = s[0] == 'w'; break; }
+    if (!pre) { i++; continue; }
+    size_t e = i + pre;
+    while (url_char((unsigned char)text[e])) e++;
+    while (e > i + pre) {   // the sentence's punctuation, and a closing bracket only when unbalanced
+      char c = text[e - 1];
+      if (strchr(".,;:!?'", c)) { e--; continue; }
+      if (c != ')' && c != ']') break;
+      char o = c == ')' ? '(' : '[';
+      int bal = 0;
+      for (size_t k = i; k < e; k++) bal += text[k] == o ? 1 : text[k] == c ? -1 : 0;
+      if (bal >= 0) break;
+      e--;
+    }
+    size_t len = e - i;
+    if (e > i + pre && len + (www ? 8 : 0) <= (size_t)MAX_URL) out[n++] = Link{(uint16_t)i, (uint16_t)len, www};
+    i = e > i + pre ? e : i + pre;
+  }
+  return n;
+}
+
+int link_url(const char* text, const Link& l, char* out, size_t cap) {
+  int n = snprintf(out, cap, "%s%.*s", l.www ? "https://" : "", (int)l.len, text + l.start);
+  for (char* p = out; *p && *p != ':'; p++) *p = (char)tolower((unsigned char)*p);   // "HTTP://" scans everywhere
+  return n;
+}
+
+void link_short(const char* text, const Link& l, char* out, size_t cap, int max_chars) {
+  const char* s = text + l.start;
+  int n = l.len;
+  static const char* const SCHEME[] = {"https://", "http://"};
+  for (const char* p : SCHEME)
+    if (!strncasecmp(s, p, strlen(p))) { s += strlen(p); n -= (int)strlen(p); break; }
+  if (n > 4 && !strncasecmp(s, "www.", 4)) { s += 4; n -= 4; }
+  for (int k = 0; k < n; k++) if (s[k] == '?' || s[k] == '#') { n = k ? k : n; break; }   // where it goes, not the query
+  if (n > 1 && s[n - 1] == '/') n--;
+  if (n <= max_chars) { snprintf(out, cap, "%.*s", n, s); return; }
+  int host = 0;
+  while (host < n && s[host] != '/') host++;
+  int tail = max_chars - host - 2;   // "host/…tail", the ellipsis counted as one character
+  if (tail < 6) snprintf(out, cap, "%.*s…", max_chars - 1, s);
+  else {
+    const char* t = s + n - tail;
+    const char* slash = (const char*)memchr(t, '/', tail);
+    if (slash && slash < s + n - 1) { tail -= (int)(slash - t); t = slash; }   // whole path segments
+    snprintf(out, cap, "%.*s/…%.*s", host, s, tail, t);
+  }
+}
+
+int qr_modules(int len) {
+  static const uint8_t CAP[] = {14, 26, 42, 62, 84, 106, 122, 152, 180};   // byte mode, ECC M, versions 1-9
+  for (int v = 0; v < 9; v++) if (len <= CAP[v]) return 21 + 4 * v;
+  return 0;
 }
 
 Retry next_retry(int attempt_done, bool has_path) {

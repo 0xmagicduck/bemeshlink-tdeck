@@ -91,6 +91,20 @@ int channel_link(char* out, size_t cap, const char* name, const uint8_t* secret,
 // "#Mon Canal" -> "#mon-canal": lower case, spaces to dashes, leading '#' added.
 void hashtag_name(const char* in, char* out, size_t cap);
 
+// ---- links in messages: the T-Deck has no browser, so they are shown as a QR code ----
+// Longest QR target offered: QR version 9 at ECC M (lv_qrcode's level) holds 180 bytes and still
+// gets 3 px modules on the screen. A message holds 160 bytes, so only a test can go beyond.
+constexpr int MAX_URL = 180;
+struct Link { uint16_t start, len; bool www; };   // byte range in text; www = no scheme written
+// http://, https://, meshcore:// and bare www. links, trailing punctuation trimmed. Returns the count.
+int find_links(const char* text, Link* out, int max);
+// QR target: scheme lower-cased, "https://" in front of a www. link. Returns its length.
+int link_url(const char* text, const Link& l, char* out, size_t cap);
+// Row form: no http(s)://, www. nor query (meshcore:// stays); the middle of the path elided beyond max_chars.
+void link_short(const char* text, const Link& l, char* out, size_t cap, int max_chars);
+// Side in modules of the QR code lv_qrcode draws for len bytes (ECC M, byte mode); 0 above MAX_URL.
+int qr_modules(int len);
+
 // ---- DM delivery ----
 // What to do when attempt `attempt` (0-based) timed out. MeshCore apps retry on the known
 // direct path, then reset the path and flood; we stop after 3 attempts.

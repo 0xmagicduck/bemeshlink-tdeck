@@ -12,6 +12,7 @@ static constexpr int CAP = msgstore::KEEP + 20;
 static constexpr int PAGE = 20;          // bubbles rendered at a time (LVGL objects live in internal RAM)
 static constexpr int BUBBLE_W = 232;
 static constexpr int MAX_RENDERED = 3 * PAGE;   // bubbles kept while a busy chat stays open
+static constexpr int MAX_LINKS = 3;      // links of one message offered as QR codes
 
 static Msg* g_msgs;                      // oldest first, malloc'd (PSRAM)
 static int g_n;
@@ -37,12 +38,14 @@ static lv_obj_t* small(lv_obj_t* parent, const char* text, lv_color_t c) {
   return l;
 }
 
-// Body text; @[mentions] get their own colour (ours stands out more).
+// Body text; @[mentions] get their own colour (ours stands out more), links are underlined.
 static void body_text(lv_obj_t* parent, const char* text, bool own, int max_w) {
   msg::Span sp[6];
   int n = msg::find_mentions(text, g_me, sp, 6);
+  msg::Link lk[MAX_LINKS];
+  int nl = msg::find_links(text, lk, MAX_LINKS);
   lv_color_t base = own ? ui::color::on_accent : ui::color::text;
-  if (n == 0) {
+  if (n == 0 && nl == 0) {
     lv_obj_t* l = lv_label_create(parent);
     lv_label_set_text(l, text);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
@@ -53,29 +56,40 @@ static void body_text(lv_obj_t* parent, const char* text, bool own, int max_w) {
   }
   lv_obj_t* sg = lv_spangroup_create(parent);
   lv_spangroup_set_mode(sg, LV_SPAN_MODE_BREAK);
+  lv_obj_remove_flag(sg, LV_OBJ_FLAG_CLICKABLE);   // unlike a label it would take the bubble's taps
   lv_obj_set_style_text_color(sg, base, 0);
   lv_obj_set_style_text_font(sg, ui::font_body, 0);
-  auto add = [&](const char* s, size_t len, bool mention, bool me) {
+  enum Kind { Plain, Mention, MentionMe, Url };
+  auto add = [&](const char* s, size_t len, Kind kind) {
     if (!len) return;
     char buf[msg::MAX_TEXT + 4];
     if (len >= sizeof buf) len = sizeof buf - 1;
     memcpy(buf, s, len); buf[len] = 0;
     lv_span_t* span = lv_spangroup_new_span(sg);
     lv_span_set_text(span, buf);
-    if (!mention) return;
+    if (kind == Plain) return;
     lv_style_t* st = lv_span_get_style(span);
-    if (own) lv_style_set_text_decor(st, LV_TEXT_DECOR_UNDERLINE);
-    else lv_style_set_text_color(st, me ? ui::color::accent : ui::color::info);
+    if (own || kind == Url) lv_style_set_text_decor(st, LV_TEXT_DECOR_UNDERLINE);
+    if (!own) lv_style_set_text_color(st, kind == MentionMe ? ui::color::accent : ui::color::info);
   };
   size_t at = 0;
-  for (int i = 0; i < n; i++) {
-    add(text + at, sp[i].start - at, false, false);
-    char shown[40];   // "@[Name]" is shown as "@Name"
-    int l = snprintf(shown, sizeof shown, "@%.*s", sp[i].len - 3, text + sp[i].start + 2);
-    add(shown, l < (int)sizeof shown ? (size_t)l : sizeof shown - 1, true, sp[i].me);
-    at = sp[i].start + sp[i].len;
+  for (int i = 0, j = 0; i < n || j < nl;) {   // both lists are in text order: merge them
+    bool m = j >= nl || (i < n && sp[i].start < lk[j].start);
+    size_t start = m ? sp[i].start : lk[j].start, len = m ? sp[i].len : lk[j].len;
+    if (start < at) { m ? i++ : j++; continue; }   // a link inside a mention: the mention wins
+    add(text + at, start - at, Plain);
+    if (m) {
+      char shown[40];   // "@[Name]" is shown as "@Name"
+      int l = snprintf(shown, sizeof shown, "@%.*s", (int)len - 3, text + start + 2);
+      add(shown, l < (int)sizeof shown ? (size_t)l : sizeof shown - 1, sp[i].me ? MentionMe : Mention);
+      i++;
+    } else {
+      add(text + start, len, Url);
+      j++;
+    }
+    at = start + len;
   }
-  add(text + at, strlen(text) - at, false, false);
+  add(text + at, strlen(text) - at, Plain);
   lv_spangroup_refr_mode(sg);
   int32_t w = (int32_t)lv_spangroup_get_expand_width(sg, (uint32_t)max_w);
   lv_obj_set_width(sg, w < max_w ? w + 1 : max_w);
@@ -590,6 +604,81 @@ static void private_cb(lv_event_t*) {
   ui::toast("Ce contact n’est pas encore connu de votre nœud", ui::Toast::Warn);
 }
 
+// A link as a QR code to open on a phone: the T-Deck has no browser. Back closes it.
+static char g_qr_url[msg::MAX_URL + 1];
+
+static void open_qr() {
+  lv_obj_t* s = sheet_open_full();
+  lv_obj_set_style_pad_all(s, 8, 0);
+  lv_obj_set_style_pad_column(s, 10, 0);
+  lv_obj_set_flex_flow(s, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(s, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  int len = (int)strlen(g_qr_url);
+  int mod = msg::qr_modules(len) + 4;   // 2 light modules each side: the quiet zone scanners need
+  int px = 176 / mod;                   // whole pixels per module, at least 3, text column ~120 px
+  lv_obj_t* frame = lv_obj_create(s);
+  lv_obj_remove_style_all(frame);
+  lv_obj_set_size(frame, mod * px, mod * px);
+  lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(frame, ui::color::text, 0);
+  lv_obj_set_style_radius(frame, 6, 0);
+  lv_obj_remove_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* q = lv_qrcode_create(frame);
+  lv_qrcode_set_size(q, (mod - 4) * px);   // exact: lv_qrcode then keeps the smallest version, larger modules
+  lv_qrcode_set_dark_color(q, ui::color::bg);
+  lv_qrcode_set_light_color(q, ui::color::text);
+  lv_qrcode_update(q, g_qr_url, (uint32_t)len);
+  lv_obj_center(q);
+
+  lv_obj_t* side = lv_obj_create(s);
+  lv_obj_remove_style_all(side);
+  lv_obj_set_flex_grow(side, 1);
+  lv_obj_set_height(side, lv_pct(100));
+  lv_obj_set_flex_flow(side, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(side, 6, 0);
+  lv_obj_remove_flag(side, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* t = lv_label_create(side);
+  lv_label_set_text(t, strncmp(g_qr_url, "meshcore://", 11) ? "Scannez avec l’appareil photo du téléphone"
+                                                             : "Scannez avec l’app MeshCore du téléphone");
+  lv_obj_set_width(t, lv_pct(100));
+  lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+  lv_obj_t* u = lv_label_create(side);   // takes what is left; a very long link ends in "…" (Copier has it all)
+  lv_label_set_text(u, g_qr_url);
+  lv_obj_set_width(u, lv_pct(100));
+  lv_obj_set_flex_grow(u, 1);
+  lv_label_set_long_mode(u, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_text_font(u, ui::font_mono, 0);
+  lv_obj_set_style_text_color(u, ui::color::accent, 0);
+  lv_obj_set_style_text_line_space(u, 3, 0);
+  lv_obj_t* bar = lv_obj_create(side);
+  lv_obj_remove_style_all(bar);
+  lv_obj_set_size(bar, lv_pct(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(bar, 6, 0);
+  lv_obj_add_flag(bar, LV_OBJ_FLAG_OVERFLOW_VISIBLE);   // focus rings
+  lv_obj_t* copy = ui::button(bar, "Copier", true, [](lv_event_t*) {
+    ui::clipboard_set(g_qr_url);
+    sheet_close();
+    ui::toast("Lien copié", ui::Toast::Ok);
+  }, nullptr);
+  lv_obj_set_flex_grow(copy, 1);
+  ui::button(bar, LV_SYMBOL_CLOSE, false, [](lv_event_t*) { sheet_close(); }, nullptr);
+  sheet_finish(s, copy);
+}
+
+static void link_cb(lv_event_t* e) {
+  Msg* m = find(g_action_id);
+  sheet_close();
+  if (!m) return;
+  msg::Reply rp;   // links of a quote reply's own body only, as the sheet listed them
+  const char* txt = msg::parse_reply(m->text, rp) ? rp.body : m->text;
+  msg::Link lk[MAX_LINKS];
+  int i = (int)(intptr_t)lv_event_get_user_data(e);
+  if (i >= msg::find_links(txt, lk, MAX_LINKS)) return;
+  msg::link_url(txt, lk[i], g_qr_url, sizeof g_qr_url);
+  open_qr();
+}
+
 static void open_actions(uint32_t id) {
   Msg* m = find(id);
   if (!m) return;
@@ -633,6 +722,17 @@ static void open_actions(uint32_t id) {
     lv_group_add_obj(ui::group(), b);
     if (!first) first = b;
   }
+  msg::Reply rp;
+  const char* txt = msg::parse_reply(m->text, rp) ? rp.body : m->text;
+  msg::Link lk[MAX_LINKS];
+  int nl = msg::find_links(txt, lk, MAX_LINKS);
+  lv_obj_t* link_row = nullptr;   // a message with a link is most likely opened for it: focus lands there
+  for (int i = 0; i < nl; i++) {
+    char sh[48];
+    msg::link_short(txt, lk[i], sh, sizeof sh, 40);
+    lv_obj_t* r = ui::row(body, ui::icon::QR, "Ouvrir sur le téléphone", sh, nullptr, link_cb, (void*)(intptr_t)i);
+    if (!link_row) link_row = r;
+  }
   ui::row(body, LV_SYMBOL_LEFT, "Répondre", nullptr, nullptr, reply_cb, nullptr);
   ui::row(body, LV_SYMBOL_COPY, "Copier le texte", nullptr, nullptr, [](lv_event_t*) {
     Msg* m = find(g_action_id);
@@ -673,7 +773,7 @@ static void open_actions(uint32_t id) {
   }
   if (own && msgstore::state_of(m->flags) == msgstore::ST_SENDING && !is_pending(id))
     ui::row(body, LV_SYMBOL_REFRESH, "Renvoyer", "Pas d’accusé de réception reçu", nullptr, retry_cb, nullptr);
-  sheet_finish(body, first);
+  sheet_finish(body, link_row ? link_row : first);
 }
 
 // ---------------------------------------------------------------- screen

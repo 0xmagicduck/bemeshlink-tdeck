@@ -146,14 +146,33 @@ void sheet_close() {
   if (g) lv_group_delete(g);
 }
 
-lv_obj_t* sheet_open(const char* title) {
+static lv_obj_t* scrim_open() {
   sheet_close();
   g_scrim = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(g_scrim);
   lv_obj_set_size(g_scrim, ui::W, ui::H);
+  lv_obj_add_flag(g_scrim, LV_OBJ_FLAG_CLICKABLE);
+  g_sheet_group = lv_group_create();
+  lv_group_set_wrap(g_sheet_group, true);
+  set_indev_group(g_sheet_group);
+  return g_scrim;
+}
+
+lv_obj_t* sheet_open_full() {
+  lv_obj_t* s = scrim_open();
+  lv_obj_set_size(s, ui::W, ui::H - ui::STATUS_H);   // the status bar stays in view
+  lv_obj_set_y(s, ui::STATUS_H);
+  lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(s, ui::color::bg, 0);
+  lv_obj_set_style_text_color(s, ui::color::text, 0);   // the top layer has no theme text colour to inherit
+  lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
+  return s;
+}
+
+lv_obj_t* sheet_open(const char* title) {
+  scrim_open();
   lv_obj_set_style_bg_opa(g_scrim, LV_OPA_60, 0);
   lv_obj_set_style_bg_color(g_scrim, ui::color::bg, 0);
-  lv_obj_add_flag(g_scrim, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(g_scrim, [](lv_event_t* e) {
     if (lv_event_get_target(e) == lv_event_get_current_target(e)) sheet_close();   // tap outside
   }, LV_EVENT_CLICKED, nullptr);
@@ -197,10 +216,6 @@ lv_obj_t* sheet_open(const char* title) {
   lv_obj_set_style_pad_all(body, 3, 0);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_ACTIVE);
-
-  g_sheet_group = lv_group_create();
-  lv_group_set_wrap(g_sheet_group, true);
-  set_indev_group(g_sheet_group);
   return body;
 }
 
