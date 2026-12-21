@@ -141,33 +141,40 @@ QoiStatus qoi_decode(Qoi& q, uint16_t* out, uint32_t max_pixels) {
 }
 
 // ------------------------------------------------------------------ trail CSV
-int parse_trail(const char* csv, size_t len, TrailPoint* out, int max) {
+int parse_trail(const char* csv, size_t len, TrailPoint* out, int max) { return trail_append(out, 0, max, csv, len, nullptr); }
+
+int trail_append(TrailPoint* out, int n, int max, const char* csv, size_t len, size_t* used) {
+  if (used) *used = 0;
   if (max <= 0) return 0;
-  int count = 0, head = 0;   // ring of the last max points
+  if (n > max) n = max;
+  int count = n, head = n % max, added = 0;   // ring of the last max points; out[head] is the oldest when full
   const char* p = csv;
   const char* end = csv + len;
   char line[96];
   while (p < end) {
     const char* nl = (const char*)memchr(p, '\n', end - p);
-    size_t n = (nl ? nl : end) - p;
-    if (n < sizeof line) {
-      memcpy(line, p, n);
-      line[n] = 0;
-      double ts, lat, lon, snr = 0;
-      int heard = 0;
-      int got = sscanf(line, "%lf,%lf,%lf,%d,%lf", &ts, &lat, &lon, &heard, &snr);
-      if (got >= 3 && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && !(lat == 0 && lon == 0)) {
-        TrailPoint& t = out[head];
-        t.ts = (uint32_t)ts;
-        t.lat = lat;
-        t.lon = lon;
-        t.heard = got >= 4 && heard > 0 ? (heard > 65535 ? 65535 : heard) : 0;
-        t.snr = got >= 5 ? (int8_t)(snr < -128 ? -128 : snr > 127 ? 127 : lround(snr)) : 0;
-        head = (head + 1) % max;
-        if (count < max) count++;
-      }
+    if (!nl) break;   // torn: the writer always ends a row with its newline
+    size_t k = nl - p;
+    if (k >= sizeof line) k = sizeof line - 1;   // extra columns past best_snr are not read
+    memcpy(line, p, k);
+    line[k] = 0;
+    double ts, lat, lon, snr = 0;
+    int heard = 0;
+    int got = sscanf(line, "%lf,%lf,%lf,%d,%lf", &ts, &lat, &lon, &heard, &snr);
+    if (got >= 4 && ts >= 0 && ts < 4294967296.0 && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 &&
+        !(lat == 0 && lon == 0)) {
+      TrailPoint& t = out[head];
+      t.ts = (uint32_t)ts;
+      t.lat = lat;
+      t.lon = lon;
+      t.heard = heard > 0 ? (heard > 65535 ? 65535 : heard) : 0;
+      t.snr = got == 5 && snr == snr ? (int8_t)(snr < -127 ? -127 : snr > 127 ? 127 : lround(snr)) : NO_SNR;
+      head = (head + 1) % max;
+      if (count < max) count++;
+      added++;
     }
-    p += n + 1;
+    p = nl + 1;
+    if (used) *used = p - csv;
   }
   if (count == max && head) {   // rotate so the points stay in time order
     TrailPoint* tmp = (TrailPoint*)malloc(sizeof(TrailPoint) * max);
@@ -177,7 +184,27 @@ int parse_trail(const char* csv, size_t len, TrailPoint* out, int max) {
       free(tmp);
     }
   }
+  // only the new points: distance_m() is double trigonometry, too slow to redo for the whole trail per ping
+  for (int i = count - (added < count ? added : count); i < count; i++) {
+    const TrailPoint& a = out[i ? i - 1 : 0];
+    TrailPoint& b = out[i];
+    uint32_t dt = b.ts > a.ts ? b.ts - a.ts : a.ts - b.ts;
+    b.joined = i && dt <= TRAIL_JOIN_S && distance_m(a.lat, a.lon, b.lat, b.lon) <= TRAIL_JOIN_M;
+  }
+  if (count) out[0].joined = 0;   // its predecessor was dropped: no line from nowhere
   return count;
+}
+
+int trail_level(const TrailPoint& t) {
+  if (!t.heard) return 0;
+  if (t.snr == NO_SNR) return 2;
+  return t.snr >= 5 ? 3 : t.snr >= -5 ? 2 : 1;
+}
+
+int fit_zoom(uint32_t w22, uint32_t h22, int vw, int vh, int maxz) {
+  int z = maxz;
+  while (z > MIN_Z && ((w22 >> (22 - z)) > (uint32_t)vw || (h22 >> (22 - z)) > (uint32_t)vh)) z--;
+  return z;
 }
 
 // ------------------------------------------------------------------ minimal JSON reader

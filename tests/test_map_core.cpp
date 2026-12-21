@@ -112,17 +112,83 @@ static void trail() {
                     "1797600000,50.8466,4.3528,3,6.5\n"
                     "1797600010,50.8470,4.3531,0,\n"
                     "garbage line\n"
+                    "1797600015,abc,4.35,1,2\n"
                     "1797600020,0,0,1,1\n"   // no fix: dropped
-                    "1797600030,50.8475,4.3540,1,-11.25";
+                    "1797600030,50.8475,4.3540,1,-11.25,DISC,-97,extra columns from a newer writer\n"
+                    "1797600040,50.8476,4.35";   // torn: still being written
   TrailPoint p[8];
   int n = parse_trail(csv, strlen(csv), p, 8);
   assert(n == 3);
-  assert(p[0].heard == 3 && p[0].snr == 7 && p[0].ts == 1797600000);
-  assert(p[1].heard == 0 && fabsf(p[1].lat - 50.8470f) < 1e-4);
-  assert(p[2].snr == -11);
-  // keeps the most recent points, in order
+  assert(p[0].heard == 3 && p[0].snr == 7 && p[0].ts == 1797600000 && !p[0].joined);
+  assert(p[1].heard == 0 && p[1].snr == NO_SNR && fabsf(p[1].lat - 50.8470f) < 1e-4 && p[1].joined);
+  assert(p[2].snr == -11 && p[2].ts == 1797600030 && p[2].joined);
+  assert(trail_level(p[0]) == 3 && trail_level(p[1]) == 0 && trail_level(p[2]) == 1);
+  // keeps the most recent points, in order; the first kept point starts a line
   n = parse_trail(csv, strlen(csv), p, 2);
-  assert(n == 2 && p[0].ts == 1797600010 && p[1].ts == 1797600030);
+  assert(n == 2 && p[0].ts == 1797600010 && p[1].ts == 1797600030 && !p[0].joined && p[1].joined);
+  // header only, empty, a lone torn line
+  assert(parse_trail("ts,lat,lon,heard_count,best_snr\n", 32, p, 8) == 0);
+  assert(parse_trail("", 0, p, 8) == 0);
+  assert(parse_trail("1797600000,50.8466,4.3528,3,6.5", 31, p, 8) == 0);
+  // heard with no SNR measured: the middle level; a row without heard_count is not a ping
+  const char* mid = "1,50.8,4.3,2,\n2,50.8,4.3\n3,50.8,4.3,1,200\n4,50.8,4.3,1,-300\n";
+  n = parse_trail(mid, strlen(mid), p, 8);
+  assert(n == 3 && trail_level(p[0]) == 2 && p[1].snr == 127 && p[2].snr == -127 && trail_level(p[2]) == 1);
+  // a line breaks past 10 minutes or 2 km
+  const char* gaps = "1000,50.8466,4.3528,1,0\n"
+                     "1601,50.8467,4.3528,1,0\n"    // 601 s later
+                     "1700,50.8467,4.3528,1,0\n"
+                     "1710,50.8700,4.3528,1,0\n"    // 2.6 km north
+                     "1720,50.8800,4.3528,1,0\n";   // 1.1 km on
+  n = parse_trail(gaps, strlen(gaps), p, 8);
+  assert(n == 5 && !p[1].joined && p[2].joined && !p[3].joined && p[4].joined);
+  // a full session: 2000 rows of about 46 bytes, the file the wardrive app caps at
+  std::string big = "ts,lat,lon,heard_count,best_snr\n";
+  char row[96];
+  for (int i = 0; i < 2000; i++) {
+    snprintf(row, sizeof row, "%u,%.6f,%.6f,%d,%s\n", 1797600000u + i * 10, 50.80 + i * 1e-4, 4.30 + i * 1e-4, i % 4,
+             i % 4 ? "-3.25" : "");
+    big += row;
+  }
+  TrailPoint* q = (TrailPoint*)malloc(sizeof(TrailPoint) * 4000);
+  n = parse_trail(big.data(), big.size(), q, 4000);
+  assert(n == 2000 && q[1999].ts == 1797600000u + 19990 && q[1999].heard == 3 && q[1999].snr == -3);
+  for (int i = 1; i < n; i++) assert(q[i].joined);
+  n = parse_trail(big.data(), big.size(), q, 1500);   // smaller buffer: the newest 1500
+  assert(n == 1500 && q[0].ts == 1797600000u + 5000 && q[1499].ts == 1797600000u + 19990);
+  // appending in pieces, as a live session grows the file, gives the same points as one read
+  TrailPoint* r = (TrailPoint*)malloc(sizeof(TrailPoint) * 4000);
+  size_t off = 0, used;
+  int m = 0;
+  for (size_t cut = 1000; off < big.size(); cut += 777) {   // pieces end mid-row: the torn tail waits
+    size_t to = cut < big.size() ? cut : big.size();
+    m = trail_append(r, m, 4000, big.data() + off, to - off, &used);
+    off += used;
+  }
+  assert(off == big.size() && m == 2000);
+  n = parse_trail(big.data(), big.size(), q, 4000);
+  for (int i = 0; i < n; i++) assert(!memcmp(&q[i], &r[i], sizeof(TrailPoint)));
+  // a full buffer drops its oldest points as rows arrive, and the new first point starts no line
+  off = 0; m = 0;
+  for (size_t cut = 5000; off < big.size(); cut += 3000) {
+    size_t to = cut < big.size() ? cut : big.size();
+    m = trail_append(r, m, 1500, big.data() + off, to - off, &used);
+    off += used;
+  }
+  assert(m == 1500 && r[0].ts == 1797600000u + 5000 && r[1499].ts == 1797600000u + 19990 && !r[0].joined);
+  for (int i = 1; i < m; i++) assert(r[i].joined && r[i].ts == r[i - 1].ts + 10);
+  // the first appended row joins the last one already there; a torn row is left for the next call
+  m = trail_append(r, 0, 8, gaps, strlen(gaps), &used);
+  assert(m == 5 && used == strlen(gaps));
+  const char* more = "1730,50.8801,4.3528,1,0\n1740,50.88";
+  m = trail_append(r, m, 8, more, strlen(more), &used);
+  assert(m == 6 && r[5].joined && r[5].ts == 1730 && used == 24);
+  free(r);
+  free(q);
+  // fit: 1 km at zoom 22 is ~ 2^22 * 256 / 40075 km * 1.58 = 42000 units
+  assert(fit_zoom(0, 0, 280, 180, 16) == 16);
+  assert(fit_zoom(42000, 42000, 280, 180, 16) == 14);   // 164 px at z14, 328 at z15
+  assert(fit_zoom(1u << 30, 1u << 30, 280, 180, 16) == MIN_Z);
 }
 
 static void nodes() {
