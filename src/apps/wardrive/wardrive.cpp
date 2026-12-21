@@ -365,6 +365,7 @@ void live_key(lv_event_t* e) {
   uint32_t k = lv_event_get_key(e);
   if ((k == ' ' || k == 'p' || k == 'P') && wds::running()) on_ping(nullptr);
   else if (k == 'r' || k == 'R') open_view(View::Repeaters);
+  else if (k == 'm' || k == 'M') ui::open("map", "wardrive");
 }
 
 void build_live() {
@@ -462,7 +463,7 @@ void build_live() {
   icon_button(g_actions, LV_SYMBOL_LIST, [](lv_event_t*) { open_view(View::Results); });
   icon_button(g_actions, ui::icon::TOWER, [](lv_event_t*) { open_view(View::Repeaters); });
   icon_button(g_actions, LV_SYMBOL_SETTINGS, [](lv_event_t*) { open_view(View::Settings); });
-  // keyboard shortcuts: whatever has the focus, Space or P pings and R lists the repeaters
+  // keyboard shortcuts: whatever has the focus, Space or P pings, R lists the repeaters, M shows the trail on the map
   lv_group_t* g = ui::group();
   for (uint32_t i = 0; i < lv_group_get_obj_count(g); i++)
     lv_obj_add_event_cb(lv_group_get_obj_by_index(g, i), live_key, LV_EVENT_KEY, nullptr);
@@ -489,6 +490,9 @@ void build_results() {
                     wds::running() ? "Le premier part dès que le GPS a une position." : "Démarrez une session pour voir qui vous entend.");
     return;
   }
+  lv_obj_t* trail = ui::row(list, ui::icon::ROUTE, "Voir le trajet sur la carte", "Chaque ping, coloré selon qui l’a entendu",
+                            nullptr, [](lv_event_t*) { ui::open("map", "wardrive"); }, nullptr);
+  lv_obj_add_flag(trail, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
   for (int i = 0; i < wds::history_count(); i++) {
     const wds::Result& r = wds::history(i);
     char clock[16], title[64], detail[200];
