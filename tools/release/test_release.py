@@ -1,4 +1,5 @@
 """python3 -m unittest discover -s tools/release  (needs the openssl CLI)."""
+import hashlib
 import json
 import tempfile
 import unittest
@@ -16,6 +17,9 @@ class ReleaseTest(unittest.TestCase):
         release.keygen(self.key, self.header)
         self.bin = self.d / "firmware.bin"
         self.bin.write_bytes(b"\xe9" + b"\x01" * 4000 + b"0.2.0 0.3.0-beta.1")
+        (self.d / "bootloader.bin").write_bytes(b"\xe9\x03\x02\x4f" + b"\x02" * 1000)
+        (self.d / "partitions.bin").write_bytes(b"\xaa\x50" + b"\x03" * 3070)
+        (self.d / "boot_app0.bin").write_bytes(b"\xff" * 4096 + b"\x00" * 4096)
         self.notes = self.d / "notes.txt"
         self.notes.write_text("Corrections « diverses »\n– écran plus net", encoding="utf-8")
 
@@ -25,6 +29,7 @@ class ReleaseTest(unittest.TestCase):
     def run_release(self, *extra, version="0.2.0"):
         return release.main(["--skip-build", "--allow-dirty", "--version", version, "--key", str(self.key),
                              "--pubkey-header", str(self.header), "--bin", str(self.bin),
+                             "--build-dir", str(self.d), "--boot-app0", str(self.d / "boot_app0.bin"),
                              "--notes", str(self.notes), "--out", str(self.d / "out"), *extra])
 
     def test_version_codes_match_the_device(self):
@@ -51,6 +56,24 @@ class ReleaseTest(unittest.TestCase):
         m["notes"] += "!"
         self.assertFalse(release.verify(release.signed_message(m), bytes.fromhex(m["signature"]),
                                         release.committed_public_key(self.header)))
+
+    def test_factory_image_is_what_pio_upload_writes(self):
+        self.run_release()
+        folder = self.d / "out" / "tdeck-plus" / "stable"
+        m = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        factory = (folder / m["factory"]).read_bytes()
+        self.assertEqual(m["factory"], "bemeshlink-tdeck-plus-0.2.0-factory.bin")
+        self.assertEqual((m["factory_size"], m["factory_sha256"]), (len(factory), hashlib.sha256(factory).hexdigest()))
+        for offset, name in ((0x0, "bootloader.bin"), (0x8000, "partitions.bin"), (0xE000, "boot_app0.bin")):
+            part = (self.d / name).read_bytes()
+            self.assertEqual(factory[offset:offset + len(part)], part, name)
+        self.assertEqual(factory[1004:0x8000], b"\xff" * (0x8000 - 1004))
+        self.assertEqual(factory[0x10000:], self.bin.read_bytes())
+
+    def test_factory_parts_must_not_overlap(self):
+        (self.d / "bootloader.bin").write_bytes(b"\xe9" + b"\x00" * 0x8000)
+        with self.assertRaises(SystemExit):
+            self.run_release()
 
     def test_refuses_a_key_that_devices_do_not_trust(self):
         other = self.d / "other.h"
