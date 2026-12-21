@@ -47,6 +47,7 @@ tools/release/release.py  ──────▶  /srv/firmware/tdeck-plus/<chann
 | `size`, `sha256` | Exact length and SHA-256 of the `.bin`. The download fails on any difference. |
 | `min_battery` | Percent required unless on USB. The device never goes below 30. |
 | `notes` | Release notes in French, plain UTF-8, one paragraph per line, at most 2000 bytes. Shown on the device. |
+| `factory`, `factory_size`, `factory_sha256` | Factory image for a first install over USB from https://bemeshlink.app/flash.html: bootloader at 0x0, partition table at 0x8000, `boot_app0` at 0xE000 and the app at 0x10000, merged into one file for 0x0 (the web page writes it around the `nvs` partition, 0x9000 to 0xE000, so settings survive unless the user asks to erase). Relative to the manifest's folder. Not signed and ignored by devices; the web page checks the size and SHA-256 before writing. |
 | `git`, `date` | Informational (`date` is shown as « publiée le 18 déc. »). |
 | `signature` | Ed25519 signature (hex, 64 bytes) of the message below. |
 
