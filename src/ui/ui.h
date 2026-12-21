@@ -71,7 +71,7 @@ void begin();                       // after lv_init and the display/input drive
 void open(const char* app_id);
 // Opens an app with an argument it reads in create() via open_arg() (copied, <= 95 chars).
 // Conventions: messages "dm:<64 hex pub key>" or "ch:<channel slot>"; nodes "key:<64 hex>";
-// map "at:<lat>,<lon>".
+// map "at:<lat>,<lon>" or "wardrive" (trail layer on, framed).
 void open(const char* app_id, const char* arg);
 const char* open_arg();             // "" when opened without an argument
 void back();                        // app's on_back first, then previous screen
@@ -80,6 +80,7 @@ App* current();
 void loop();                        // bg_loop of every app + status bar refresh
 lv_group_t* group();                // focus group bound to keyboard + trackball
 void focus(lv_obj_t* obj);          // add to the group and focus
+void scroll_focused_into_view(lv_group_t* grp);   // focus_cb for an app's own group: keeps the focus visible
 
 // ---- layout ----
 // Header row with back chevron, title and optional right-hand text; returns the header.

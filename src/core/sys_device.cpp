@@ -17,6 +17,15 @@ bool file_read(const char* path, void* buf, uint32_t max, uint32_t& len) {
   return true;
 }
 
+bool file_read_at(const char* path, uint32_t offset, void* buf, uint32_t max, uint32_t& len) {
+  File f = SPIFFS.open(path, "r");
+  if (!f) return false;
+  bool ok = f.seek(offset);
+  len = ok ? f.read((uint8_t*)buf, max) : 0;
+  f.close();
+  return ok;
+}
+
 bool file_write(const char* path, const void* buf, uint32_t len) {
   char tmp[64];
   snprintf(tmp, sizeof tmp, "%s.tmp", path);

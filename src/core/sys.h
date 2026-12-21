@@ -16,6 +16,7 @@ const char* version();     // BML_VERSION
 const char* git_rev();
 // Persistent files (SPIFFS on device, sim/out/fs in the simulator). path starts with '/'.
 bool file_read(const char* path, void* buf, uint32_t max, uint32_t& len);
+bool file_read_at(const char* path, uint32_t offset, void* buf, uint32_t max, uint32_t& len);
 bool file_write(const char* path, const void* buf, uint32_t len);   // atomic replace
 bool file_append(const char* path, const void* buf, uint32_t len);
 bool file_remove(const char* path);

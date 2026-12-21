@@ -17,6 +17,9 @@ struct Melody { const char* name; const Note* notes; uint8_t count; };
 constexpr int TONES = 9;        // 0 = "Aucune"
 const Melody& tone(int i);
 const Melody& jingle();         // played with the boot animation
+// Wardrive: how a ping went, heard without looking. One rising note per repeater that heard it (up to 4),
+// a single low note when nobody did.
+const Melody& ping_tone(int heard);
 uint16_t duration_ms(const Melody& m);
 
 // ---- synthesiser ----
@@ -48,6 +51,7 @@ uint8_t volume_now();           // 0 when the night silences the device
 void notify(Kind k);            // a message arrived; at most one tone every 3 s
 void preview(int tone);         // settings: always audible, at the day volume
 void play_jingle();             // if enabled and not silenced
+void ping_result(int heard);    // ping_tone at volume_now(): night mode applies
 }  // namespace sound
 
 namespace sound_hw {

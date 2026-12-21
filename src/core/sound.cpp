@@ -20,11 +20,22 @@ static const Note N_AURORE[] = {{0, 74, 1100, 80}, {200, 81, 1000, 85}, {400, 90
 static const Note N_JINGLE[] = {{0, 76, 420, 70},   {110, 83, 420, 80}, {220, 88, 480, 90},  {330, 92, 520, 95},
                                 {560, 76, 1500, 70}, {560, 83, 1500, 75}, {560, 88, 1600, 85}, {560, 92, 1600, 80},
                                 {720, 95, 1300, 55}, {860, 100, 1100, 35}};
+// Wardrive ping results: a G major arpeggio climbs one step per repeater, so more notes and a higher top
+// mean a better spot; nobody is a lone low C, long enough to tell apart from one repeater's short G.
+static const Note N_PING0[] = {{0, 72, 520, 100}};
+static const Note N_PING1[] = {{0, 79, 260, 90}};
+static const Note N_PING2[] = {{0, 79, 220, 80}, {90, 83, 300, 90}};
+static const Note N_PING3[] = {{0, 79, 200, 70}, {90, 83, 220, 80}, {180, 86, 320, 90}};
+static const Note N_PING4[] = {{0, 79, 180, 60}, {90, 83, 200, 70}, {180, 86, 220, 80}, {270, 91, 420, 90}};
 #define M(name, n) {name, n, (uint8_t)(sizeof n / sizeof n[0])}
 static const Melody TONE[TONES] = {{"Aucune", nullptr, 0}, M("Chirp", N_CHIRP), M("Carillon", N_CARILLON),
                                    M("Goutte", N_GOUTTE),  M("Duo", N_DUO),     M("Écho", N_ECHO),
                                    M("Harpe", N_HARPE),    M("Signal", N_SIGNAL), M("Aurore", N_AURORE)};
 static const Melody JINGLE = M("Démarrage", N_JINGLE);
+
+static const Melody PING[] = {M("Personne", N_PING0), M("1 relais", N_PING1), M("2 relais", N_PING2),
+                               M("3 relais", N_PING3), M("4 relais", N_PING4)};
+const Melody& ping_tone(int heard) { return PING[heard < 0 ? 0 : heard > 4 ? 4 : heard]; }
 
 const Melody& tone(int i) { return TONE[i < 0 || i >= TONES ? 0 : i]; }
 const Melody& jingle() { return JINGLE; }
@@ -129,6 +140,11 @@ void notify(Kind k) {
 void preview(int t) {
   uint8_t v = volume();
   if (t > 0 && t < TONES) sound_hw::play(tone(t), v ? v : 1);
+}
+
+void ping_result(int heard) {
+  uint8_t v = volume_now();
+  if (v) sound_hw::play(ping_tone(heard), v);
 }
 
 void play_jingle() {

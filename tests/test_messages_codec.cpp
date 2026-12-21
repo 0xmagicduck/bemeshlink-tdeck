@@ -152,6 +152,82 @@ int main() {
   relative_time(t, sizeof t, 1000000, 1000000 - 4 * 86400, now, week); assert(!strcmp(t, "mer."));
   relative_time(t, sizeof t, 1000000, 1000000 - 53 * 86400, now, old); assert(!strcmp(t, "28 oct."));
 
+  {  // links: what a phone should open, trailing punctuation left to the sentence
+    Link lk[4];
+    char u[MAX_URL + 16];
+    auto one = [&](const char* text, const char* want) {
+      int k = find_links(text, lk, 4);
+      if (!want) { assert(k == 0); return; }
+      assert(k == 1);
+      link_url(text, lk[0], u, sizeof u);
+      if (strcmp(u, want)) { printf("link %s -> %s, want %s\n", text, u, want); assert(0); }
+    };
+    one("", nullptr);
+    one("Voir https://bemeshlink.app/map.", "https://bemeshlink.app/map");
+    one("La carte (https://bemeshlink.app/map) !", "https://bemeshlink.app/map");
+    one("https://fr.wikipedia.org/wiki/Bruxelles_(ville)", "https://fr.wikipedia.org/wiki/Bruxelles_(ville)");
+    one("(voir https://fr.wikipedia.org/wiki/Bruxelles_(ville)).", "https://fr.wikipedia.org/wiki/Bruxelles_(ville)");
+    one("[http://a.be/x]", "http://a.be/x");
+    one("« https://a.be/q?x=1&y=2 », dit-il ; ok?", "https://a.be/q?x=1&y=2");
+    one("HTTP://EXAMPLE.ORG/Path", "http://EXAMPLE.ORG/Path");
+    one("Sur WWW.Meshcore.co.uk!", "https://WWW.Meshcore.co.uk");
+    one("https://x.be📡 super", "https://x.be");
+    one("https://x.be/café", "https://x.be/caf%C3%A9");   // accented letters stay, percent-encoded
+    one("Info : https://fr.wikipedia.org/wiki/Liège📡", "https://fr.wikipedia.org/wiki/Li%C3%A8ge");
+    one("«https://a.be/Ćwierć»", "https://a.be/%C4%86wier%C4%87");
+    one("https://a.be/x×2", "https://a.be/x");
+    one("meshcore://channel/add?name=Club&secret=00ff", "meshcore://channel/add?name=Club&secret=00ff");
+    one("http:// rien", nullptr);
+    one("Écrire à www. ou www..", nullptr);
+    one("xhttp://a.be et foo.www.bar", nullptr);
+    int k = find_links("http://a.be, www.b.be et meshcore://c ; https://d.be", lk, 3);   // max respected
+    assert(k == 3 && !lk[0].www && lk[1].www && lk[1].start == 13 && lk[1].len == 8);
+    // capacity: 180 bytes is the largest QR target; www. links count the "https://" they get
+    char big[MAX_URL + 8];
+    strcpy(big, "https://");
+    memset(big + 8, 'a', MAX_URL - 8); big[MAX_URL] = 0;
+    assert(find_links(big, lk, 4) == 1 && lk[0].len == MAX_URL);
+    strcat(big, "a");
+    assert(find_links(big, lk, 4) == 0);
+    strcpy(big, "www.");   // 8 + 4 + 168 = 180 bytes once prefixed
+    memset(big + 4, 'b', 168); big[172] = 0;
+    assert(find_links(big, lk, 4) == 1 && link_url(big, lk[0], u, sizeof u) == MAX_URL && !strncmp(u, "https://www.b", 13));
+    strcat(big, "b");
+    assert(find_links(big, lk, 4) == 0);
+    strcpy(big, "https://");   // an accented letter counts its six "%XX%XX" bytes
+    memset(big + 8, 'a', 166); strcpy(big + 174, "é");
+    assert(find_links(big, lk, 4) == 1 && link_url(big, lk[0], u, sizeof u) == MAX_URL && !strcmp(u + 174, "%C3%A9"));
+    strcpy(big + 8, "a"); memset(big + 9, 'a', 166); strcpy(big + 175, "é");
+    assert(find_links(big, lk, 4) == 0);
+    // a quote reply offers the links of its body only
+    Reply rp;
+    assert(parse_reply("@[Tom]\n>https://a..\nvoir www.b.be", rp));
+    assert(find_links(rp.body, lk, 4) == 1 && lk[0].www);
+    // short forms for rows
+    char s[64];
+    const char* t1 = "https://www.bemeshlink.app/";
+    find_links(t1, lk, 4); link_short(t1, lk[0], s, sizeof s, 34); assert(!strcmp(s, "bemeshlink.app"));
+    const char* t2 = "http://bemeshlink.app/firmware/tdeck/0.4.1/notes.html";
+    find_links(t2, lk, 4); link_short(t2, lk[0], s, sizeof s, 34);
+    assert(!strcmp(s, "bemeshlink.app/…/0.4.1/notes.html"));
+    const char* t5 = "https://bemeshlink.app/firmware/notes-de-version-complètes";   // one long segment: cut in it
+    find_links(t5, lk, 4); link_short(t5, lk[0], s, sizeof s, 30);
+    assert(!strcmp(s, "bemeshlink.app/…ion-complètes"));
+    const char* t7 = "https://a.be/ééééééééééééé";   // the cut lands inside a letter: it moves past it
+    find_links(t7, lk, 4); link_short(t7, lk[0], s, sizeof s, 21); assert(!strcmp(s, "a.be/…ééééééé"));
+    const char* t8 = "https://cafécafécafécafé.be/x";
+    find_links(t8, lk, 4); link_short(t8, lk[0], s, sizeof s, 10); assert(!strcmp(s, "cafécaf…"));
+    const char* t3 = "https://a-very-long-host-name.example-domain.org/x";
+    find_links(t3, lk, 4); link_short(t3, lk[0], s, sizeof s, 20); assert(!strcmp(s, "a-very-long-host-na…"));
+    const char* t6 = "https://www.example.org/a?utm=1#x";
+    find_links(t6, lk, 4); link_short(t6, lk[0], s, sizeof s, 34); assert(!strcmp(s, "example.org/a"));
+    const char* t4 = "meshcore://channel/add?name=Club";
+    find_links(t4, lk, 4); link_short(t4, lk[0], s, sizeof s, 34); assert(!strcmp(s, "meshcore://channel/add"));
+    // QR side in modules (ECC M, byte mode)
+    assert(qr_modules(14) == 21 && qr_modules(26) == 25 && qr_modules(27) == 29);
+    assert(qr_modules(MAX_URL) == 53 && qr_modules(MAX_URL + 1) == 0);
+  }
+
   assert(color_index("Marie", 8) == color_index("Marie", 8));
   puts("messages codec ok");
   return 0;

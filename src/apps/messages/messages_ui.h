@@ -64,6 +64,8 @@ lv_color_t sender_color(const char* name);
 lv_obj_t* pill(lv_obj_t* parent, const char* text, bool strong);
 // Bottom sheet with its own focus group; content goes in the returned column.
 lv_obj_t* sheet_open(const char* title);
+// Same modal behaviour on an opaque screen below the status bar; returns it, empty, for the caller's layout.
+lv_obj_t* sheet_open_full();
 // Call once the sheet is filled: moves its focusables into the sheet group, focuses `focus`.
 void sheet_finish(lv_obj_t* body, lv_obj_t* focus);
 void sheet_close();

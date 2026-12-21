@@ -28,6 +28,10 @@ MIN_BATTERY = 30
 DEFAULT_KEY = Path.home() / ".config" / "bemeshlink" / "release-ed25519.key"
 PUBKEY_H = ROOT / "src" / "core" / "ota_pubkey.h"
 FIRMWARE = ROOT / ".pio" / "build" / "tdeck_plus" / "firmware.bin"
+BOOT_APP0 = Path.home() / ".platformio" / "packages" / "framework-arduinoespressif32" / "tools" / "partitions" / "boot_app0.bin"
+# Factory image for a first install over USB (bemeshlink.app/flash.html): what `pio run -t upload` writes, merged.
+# boot_app0 resets otadata so the bootloader starts app0, where the app goes.
+FACTORY_LAYOUT = ((0x0, "bootloader"), (0x8000, "partitions"), (0xE000, "boot_app0"), (0x10000, "app"))
 PARTITION_SIZE = 0x640000  # app0/app1 in partitions.csv
 SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")   # DER header of an Ed25519 public key
 
@@ -124,6 +128,21 @@ def git(*args):
         return ""
 
 
+def factory_image(parts):
+    """parts: {"bootloader": bytes, ...} -> one image to write at 0x0, gaps filled with erased flash (0xFF)."""
+    out = bytearray()
+    for (offset, name), (end, _) in zip(FACTORY_LAYOUT, FACTORY_LAYOUT[1:] + ((None, None),)):
+        data = parts[name]
+        if end is not None and len(data) > end - offset:
+            sys.exit(f"{name} is {len(data)} bytes, it must end before {end:#x}")
+        out += data
+        if end is not None:
+            out += b"\xff" * (end - offset - len(data))
+    if parts["bootloader"][:1] != b"\xe9":
+        sys.exit("the bootloader is not an ESP32 image (magic 0xE9)")
+    return bytes(out)
+
+
 def build_manifest(version, channel, image, notes, min_battery, git_rev):
     return {
         "format": FORMAT,
@@ -151,6 +170,8 @@ def main(argv=None):
     ap.add_argument("--key", type=Path, default=DEFAULT_KEY)
     ap.add_argument("--pubkey-header", type=Path, default=PUBKEY_H)
     ap.add_argument("--bin", type=Path, default=FIRMWARE, help="image to release (default: the pio build)")
+    ap.add_argument("--build-dir", type=Path, default=FIRMWARE.parent, help="bootloader.bin and partitions.bin")
+    ap.add_argument("--boot-app0", type=Path, default=BOOT_APP0)
     ap.add_argument("--version", help="override VERSION (tests)")
     ap.add_argument("--skip-build", action="store_true", help="release the existing --bin without running pio")
     ap.add_argument("--allow-dirty", action="store_true", help="release from a tree with uncommitted changes")
@@ -192,6 +213,16 @@ def main(argv=None):
         sys.exit(f"{a.bin} does not contain {version}: rebuild after editing VERSION")
 
     m = build_manifest(version, a.channel, image, notes, a.min_battery, git("rev-parse", "--short", "HEAD"))
+    factory = None
+    boot = {"bootloader": a.build_dir / "bootloader.bin", "partitions": a.build_dir / "partitions.bin",
+            "boot_app0": a.boot_app0}
+    if all(path.exists() for path in boot.values()):
+        factory = factory_image({**{name: path.read_bytes() for name, path in boot.items()}, "app": image})
+        # Not signed, like url: devices ignore these keys; the web flasher checks the bytes against factory_sha256.
+        m.update(factory=f"bemeshlink-{DEVICE}-{version}-factory.bin", factory_size=len(factory),
+                 factory_sha256=hashlib.sha256(factory).hexdigest())
+    elif not a.dry_run:
+        sys.exit("missing " + ", ".join(str(p) for p in boot.values() if not p.exists()) + ": run pio run")
     message = signed_message(m)
     if a.key.exists():
         signature = sign(message, a.key)
@@ -206,13 +237,16 @@ def main(argv=None):
     if a.dry_run:
         print(manifest)
         print(f"would write {folder / m['url']} ({len(image)} bytes) and {folder / 'manifest.json'}")
+        if factory:
+            print(f"and {folder / m['factory']} ({len(factory)} bytes)")
         return 0
     folder.mkdir(parents=True, exist_ok=True)
     (folder / m["url"]).write_bytes(image)
+    (folder / m["factory"]).write_bytes(factory)
     tmp = folder / "manifest.json.tmp"   # the image first, then the manifest that points to it
     tmp.write_text(manifest, encoding="utf-8")
     tmp.replace(folder / "manifest.json")
-    print(f"{folder / m['url']}\n{folder / 'manifest.json'}\nupload {a.out}/ to the server's firmware folder")
+    print(f"{folder / m['url']}\n{folder / m['factory']}\n{folder / 'manifest.json'}\nupload {a.out}/ to the server's firmware folder")
     return 0
 
 

@@ -18,7 +18,9 @@ Script steps, separated by `;`:
 | `shot:<name>` | write `sim/out/<name>.png` |
 
 No script: launcher plus every app's first screen. `BML_BOOT_MS=700` stops the boot animation at that
-time (the first `shot` shows it); `BML_MAP_LIVE=1` adds three repeaters just heard to the map's live layer.
+time (the first `shot` shows it); `BML_MAP_LIVE=1` adds three repeaters just heard to the map's live layer;
+`BML_MAP_TRAIL=1` replays the SD card's sample drive as a running wardrive session (a ping every 3 s);
+`BML_MAP_ARG` stands in for the map's open argument (`at:50.85,4.35`, `wardrive`).
 
 The stand-ins hold a fixed Brussels scene (contacts, channels, GPS fix, Wi-Fi "Maison"). HTTP requests
 are answered from `sim/fixtures/<host>/<path>` (`.post` suffix for POST); anything missing returns 404.

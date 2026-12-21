@@ -39,6 +39,8 @@ static void seed() {
   msg::build_reaction(wire, sizeof wire, true, "\U0001F389", "Lucas Schaerbeek",
                       "Nouveau répéteur posé sur le toit à Schaerbeek, 868 MHz, antenne 5 dBi. Retours bienvenus !", now - 1500);
   add_reaction(bx, false, "Marie (Ixelles)", wire);
+  add_message(bx, 0, now - 600, 3, 16, "Tom Leuven",
+              "Carte de couverture : https://bemeshlink.app/map (et le guide sur www.meshcore.co.uk) \U0001F4E1");
   add_message(bx, F_MENTION, now - 240, 2, 26, "Marie (Ixelles)", "@[Arborisis T-Deck] tu le reçois depuis chez toi ?");
   bx->unread = 2; bx->unread_mentions = 1;
 

@@ -1,6 +1,7 @@
 // See msg_codec.h and FORMAT.md.
 #include "msg_codec.h"
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <ctype.h>
 
@@ -497,6 +498,98 @@ void hashtag_name(const char* in, char* out, size_t cap) {
   }
   while (o > 1 && out[o - 1] == '-') o--;
   out[o] = 0;
+}
+
+// ---------------------------------------------------------------- links
+// Bytes of the link character at p, 0 when it ends the link. Latin-1 / Latin Extended-A letters stay in
+// ("wiki/Liège"); an emoji, « », a no-break space or other symbols end it.
+static int url_char(const char* p) {
+  unsigned char c = (unsigned char)*p;
+  if (c < 0x80) return c > 0x20 && c < 0x7F && c != '<' && c != '>' && c != '"';
+  const char* q = p;
+  uint32_t cp = utf8_next(q);
+  return cp >= 0xC0 && cp <= 0x17F && cp != 0xD7 && cp != 0xF7 ? (int)(q - p) : 0;
+}
+
+int find_links(const char* text, Link* out, int max) {
+  static const char* const START[] = {"https://", "http://", "meshcore://", "www."};
+  int n = 0;
+  size_t i = 0;
+  while (text[i] && n < max) {
+    unsigned char prev = i ? (unsigned char)text[i - 1] : ' ';
+    size_t pre = 0;
+    bool www = false;
+    if (!isalnum(prev) && !strchr("./@-_:", prev))   // a link starts a word: not "xhttp://", not "a.www.b"
+      for (const char* s : START)
+        if (!strncasecmp(text + i, s, strlen(s))) { pre = strlen(s); www = s[0] == 'w'; break; }
+    if (!pre) { i++; continue; }
+    size_t e = i + pre;
+    while (int k = url_char(text + e)) e += k;
+    while (e > i + pre) {   // the sentence's punctuation, and a closing bracket only when unbalanced
+      char c = text[e - 1];
+      if (strchr(".,;:!?'", c)) { e--; continue; }
+      if (c != ')' && c != ']') break;
+      char o = c == ')' ? '(' : '[';
+      int bal = 0;
+      for (size_t k = i; k < e; k++) bal += text[k] == o ? 1 : text[k] == c ? -1 : 0;
+      if (bal >= 0) break;
+      e--;
+    }
+    size_t len = e - i, enc = len + (www ? 8 : 0);
+    for (size_t k = i; k < e; k++) if ((unsigned char)text[k] >= 0x80) enc += 2;   // "%XX" in the QR
+    if (e > i + pre && enc <= (size_t)MAX_URL) out[n++] = Link{(uint16_t)i, (uint16_t)len, www};
+    i = e > i + pre ? e : i + pre;
+  }
+  return n;
+}
+
+int link_url(const char* text, const Link& l, char* out, size_t cap) {
+  size_t o = 0;
+  auto put = [&](char c) { if (o + 1 < cap) out[o] = c; o++; };
+  if (l.www) for (const char* p = "https://"; *p; p++) put(*p);
+  bool scheme = !l.www;   // lower-cased up to ':': "HTTP://" scans everywhere
+  for (int k = 0; k < l.len; k++) {
+    unsigned char c = (unsigned char)text[l.start + k];
+    if (c == ':') scheme = false;
+    if (c < 0x80) { put(scheme ? (char)tolower(c) : (char)c); continue; }
+    static const char HEX[] = "0123456789ABCDEF";   // percent-encoded: some phone scanners mangle raw UTF-8
+    put('%'); put(HEX[c >> 4]); put(HEX[c & 15]);
+  }
+  if (cap) out[o < cap ? o : cap - 1] = 0;
+  return (int)o;
+}
+
+void link_short(const char* text, const Link& l, char* out, size_t cap, int max_chars) {
+  const char* s = text + l.start;
+  int n = l.len;
+  static const char* const SCHEME[] = {"https://", "http://"};
+  for (const char* p : SCHEME)
+    if (!strncasecmp(s, p, strlen(p))) { s += strlen(p); n -= (int)strlen(p); break; }
+  if (n > 4 && !strncasecmp(s, "www.", 4)) { s += 4; n -= 4; }
+  for (int k = 0; k < n; k++) if (s[k] == '?' || s[k] == '#') { n = k ? k : n; break; }   // where it goes, not the query
+  if (n > 1 && s[n - 1] == '/') n--;
+  if (n <= max_chars) { snprintf(out, cap, "%.*s", n, s); return; }
+  int host = 0;
+  while (host < n && s[host] != '/') host++;
+  int tail = max_chars - host - 2;   // "host/…tail", the ellipsis counted as one character
+  auto cont = [](char c) { return ((unsigned char)c & 0xC0) == 0x80; };   // never cut inside a UTF-8 letter
+  if (tail < 6) {
+    int m = max_chars - 1;
+    while (m > 0 && cont(s[m])) m--;
+    snprintf(out, cap, "%.*s…", m, s);
+  } else {
+    const char* t = s + n - tail;
+    while (tail > 0 && cont(*t)) { t++; tail--; }
+    const char* slash = (const char*)memchr(t, '/', tail);
+    if (slash && slash < s + n - 1) { tail -= (int)(slash - t); t = slash; }   // whole path segments
+    snprintf(out, cap, "%.*s/…%.*s", host, s, tail, t);
+  }
+}
+
+int qr_modules(int len) {
+  static const uint8_t CAP[] = {14, 26, 42, 62, 84, 106, 122, 152, 180};   // byte mode, ECC M, versions 1-9
+  for (int v = 0; v < 9; v++) if (len <= CAP[v]) return 21 + 4 * v;
+  return 0;
 }
 
 Retry next_retry(int attempt_done, bool has_path) {
