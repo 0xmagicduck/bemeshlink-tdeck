@@ -141,19 +141,23 @@ QoiStatus qoi_decode(Qoi& q, uint16_t* out, uint32_t max_pixels) {
 }
 
 // ------------------------------------------------------------------ trail CSV
-int parse_trail(const char* csv, size_t len, TrailPoint* out, int max) {
+int parse_trail(const char* csv, size_t len, TrailPoint* out, int max) { return trail_append(out, 0, max, csv, len, nullptr); }
+
+int trail_append(TrailPoint* out, int n, int max, const char* csv, size_t len, size_t* used) {
+  if (used) *used = 0;
   if (max <= 0) return 0;
-  int count = 0, head = 0;   // ring of the last max points
+  if (n > max) n = max;
+  int count = n, head = n % max, added = 0;   // ring of the last max points; out[head] is the oldest when full
   const char* p = csv;
   const char* end = csv + len;
   char line[96];
   while (p < end) {
     const char* nl = (const char*)memchr(p, '\n', end - p);
     if (!nl) break;   // torn: the writer always ends a row with its newline
-    size_t n = nl - p;
-    if (n >= sizeof line) n = sizeof line - 1;   // extra columns past best_snr are not read
-    memcpy(line, p, n);
-    line[n] = 0;
+    size_t k = nl - p;
+    if (k >= sizeof line) k = sizeof line - 1;   // extra columns past best_snr are not read
+    memcpy(line, p, k);
+    line[k] = 0;
     double ts, lat, lon, snr = 0;
     int heard = 0;
     int got = sscanf(line, "%lf,%lf,%lf,%d,%lf", &ts, &lat, &lon, &heard, &snr);
@@ -167,8 +171,10 @@ int parse_trail(const char* csv, size_t len, TrailPoint* out, int max) {
       t.snr = got == 5 && snr == snr ? (int8_t)(snr < -127 ? -127 : snr > 127 ? 127 : lround(snr)) : NO_SNR;
       head = (head + 1) % max;
       if (count < max) count++;
+      added++;
     }
     p = nl + 1;
+    if (used) *used = p - csv;
   }
   if (count == max && head) {   // rotate so the points stay in time order
     TrailPoint* tmp = (TrailPoint*)malloc(sizeof(TrailPoint) * max);
@@ -178,12 +184,14 @@ int parse_trail(const char* csv, size_t len, TrailPoint* out, int max) {
       free(tmp);
     }
   }
-  for (int i = 0; i < count; i++) {
+  // only the new points: distance_m() is double trigonometry, too slow to redo for the whole trail per ping
+  for (int i = count - (added < count ? added : count); i < count; i++) {
     const TrailPoint& a = out[i ? i - 1 : 0];
     TrailPoint& b = out[i];
     uint32_t dt = b.ts > a.ts ? b.ts - a.ts : a.ts - b.ts;
     b.joined = i && dt <= TRAIL_JOIN_S && distance_m(a.lat, a.lon, b.lat, b.lon) <= TRAIL_JOIN_M;
   }
+  if (count) out[0].joined = 0;   // its predecessor was dropped: no line from nowhere
   return count;
 }
 

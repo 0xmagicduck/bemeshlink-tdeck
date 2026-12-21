@@ -73,6 +73,11 @@ bool file_read(const char* p, void* buf, uint32_t max, uint32_t& len) {
   FILE* f = fopen(full(p).c_str(), "rb"); if (!f) return false;
   len = fread(buf, 1, max, f); fclose(f); return true;
 }
+bool file_read_at(const char* p, uint32_t off, void* buf, uint32_t max, uint32_t& len) {
+  FILE* f = fopen(full(p).c_str(), "rb"); if (!f) return false;
+  bool ok = fseek(f, off, SEEK_SET) == 0;
+  len = ok ? fread(buf, 1, max, f) : 0; fclose(f); return ok;
+}
 bool file_write(const char* p, const void* buf, uint32_t len) {
   FILE* f = fopen(full(p).c_str(), "wb"); if (!f) return false;
   bool ok = fwrite(buf, 1, len, f) == len; fclose(f); return ok;

@@ -91,7 +91,8 @@ constexpr int P_SHIFT = 22;
 P *g_pnode, *g_pcontact, *g_ptrail;
 bool* g_contact_dup;          // a repeater contact the network list already draws
 int g_np_node = -1, g_np_contact = -1, g_np_trail = -1;
-bool g_proj_dirty = true;
+uint32_t g_np_trail_gen;
+bool g_proj_dirty = true;   // the repeaters or contacts changed; the trail goes by trail_gen()
 uint32_t g_live_version = ~0u;   // maplive::version() the live layer was matched for; ~0 = match again
 
 P project(double lat, double lon) {
@@ -99,14 +100,24 @@ P project(double lat, double lon) {
 }
 
 void ensure_projection() {
-  int nn = mapdata::net_count(), nc = mapdata::contact_count(), nt = mapdata::trail_count();
-  if (!g_proj_dirty && nn == g_np_node && nc == g_np_contact && nt == g_np_trail) return;
+  // a running session appends a ping at a time: project the new trail points alone
+  int nt = mapdata::trail_count();
+  if (nt != g_np_trail || mapdata::trail_gen() != g_np_trail_gen) {
+    int from = mapdata::trail_gen() == g_np_trail_gen && g_np_trail > 0 && nt > g_np_trail ? g_np_trail : 0;
+    g_np_trail_gen = mapdata::trail_gen();
+    g_ptrail = (P*)realloc(g_ptrail, sizeof(P) * (nt + 1));
+    if (!g_ptrail) nt = 0;
+    const TrailPoint* t = mapdata::trail();
+    for (int i = from; i < nt; i++) g_ptrail[i] = project(t[i].lat, t[i].lon);
+    g_np_trail = nt;
+  }
+  int nn = mapdata::net_count(), nc = mapdata::contact_count();
+  if (!g_proj_dirty && nn == g_np_node && nc == g_np_contact) return;
   g_proj_dirty = false;
   g_pnode = (P*)realloc(g_pnode, sizeof(P) * (nn + 1));
   g_pcontact = (P*)realloc(g_pcontact, sizeof(P) * (nc + 1));
-  g_ptrail = (P*)realloc(g_ptrail, sizeof(P) * (nt + 1));
   g_contact_dup = (bool*)realloc(g_contact_dup, nc + 1);
-  if (!g_pnode || !g_pcontact || !g_ptrail || !g_contact_dup) { g_np_node = g_np_contact = g_np_trail = 0; return; }
+  if (!g_pnode || !g_pcontact || !g_contact_dup) { g_np_node = g_np_contact = 0; return; }
   const Node* n = mapdata::net_nodes();
   for (int i = 0; i < nn; i++) g_pnode[i] = project(n[i].lat, n[i].lon);
   const mapdata::Contact* k = mapdata::contacts();
@@ -116,9 +127,7 @@ void ensure_projection() {
     if (k[i].type != mesh_api::TYPE_CHAT)
       for (int j = 0; j < nn && !g_contact_dup[i]; j++) g_contact_dup[i] = memcmp(k[i].key, n[j].key, 4) == 0;
   }
-  const TrailPoint* t = mapdata::trail();
-  for (int i = 0; i < nt; i++) g_ptrail[i] = project(t[i].lat, t[i].lon);
-  g_np_node = nn; g_np_contact = nc; g_np_trail = nt;
+  g_np_node = nn; g_np_contact = nc;
   g_live_version = ~0u;
 }
 
@@ -290,11 +299,13 @@ bool fit_trail() {
     if (p.x > hi.x) hi.x = p.x;
     if (p.y > hi.y) hi.y = p.y;
   }
-  // clear of the floating buttons on both sides and of the chip and scale bar
-  g_z = fit_zoom(hi.x - lo.x, hi.y - lo.y, MW - 2 * (EDGE + BTN + EDGE), MH - 2 * (EDGE + BTN), 16);
+  // clear of the floating buttons on both sides, of the chip, and of the legend over the scale bar
+  lv_obj_update_layout(g_legend);
+  int lh = lv_obj_get_height(g_legend) + 4;
+  g_z = fit_zoom(hi.x - lo.x, hi.y - lo.y, MW - 2 * (EDGE + BTN + EDGE), MH - 2 * (EDGE + BTN) - lh, 16);
   double s = (double)(1 << (P_SHIFT - g_z));
   g_cx = (lo.x + (double)(hi.x - lo.x) / 2) / s;
-  g_cy = (lo.y + (double)(hi.y - lo.y) / 2) / s;
+  g_cy = (lo.y + (double)(hi.y - lo.y) / 2) / s + lh / 2;
   g_view_set = true;
   g_follow = false;
   g_layers |= L_TRAIL;
@@ -304,7 +315,7 @@ bool fit_trail() {
 }
 
 void show_trail() {
-  if (mapdata::trail_changed()) { mapdata::trail_load(); g_proj_dirty = true; }   // not polled while the layer is off
+  if (mapdata::trail_changed()) mapdata::trail_load();   // not polled while the layer is off
   if (!fit_trail()) ui::toast("Pas encore de trace wardrive", ui::Toast::Info);
 }
 
@@ -710,7 +721,15 @@ void refresh_chrome() {
     } else lv_obj_add_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
   }
   if (g_legend) {
-    bool show = (g_layers & L_TRAIL) && mapdata::trail_count() && !g_card && !g_menu && lv_obj_has_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
+    // only over trail dots: elsewhere it would hide the map for nothing
+    bool dots = false;
+    if (g_layers & L_TRAIL) {
+      ensure_projection();
+      view_origin();
+      int x, y;
+      for (int i = 0; i < g_np_trail && !dots; i++) dots = to_screen(g_ptrail[i], 0, x, y);
+    }
+    bool show = dots && !g_card && !g_menu && lv_obj_has_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
     if (show) lv_obj_remove_flag(g_legend, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(g_legend, LV_OBJ_FLAG_HIDDEN);
   }
@@ -1148,7 +1167,7 @@ void tick(lv_timer_t*) {
 #ifdef BML_SIM
     sim_trail_step();
 #endif
-    if ((g_layers & L_TRAIL) && mapdata::trail_changed()) mapdata::trail_load();   // marks the data dirty
+    if ((g_layers & L_TRAIL) && mapdata::trail_changed()) { mapdata::trail_load(); redraw = true; }
   }
   static bool reticle_was;
   bool reticle = (int32_t)(g_reticle_until - now) > 0;

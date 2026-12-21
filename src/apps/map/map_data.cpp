@@ -144,11 +144,42 @@ static constexpr const char* TRAIL_PATH = "/wardrive/trail.csv";   // wds::TRAIL
 static TrailPoint* g_trail;
 static int g_ntrail;
 static uint32_t g_trail_size;   // of the flash file it was read from; 0 = from the SD card, or none
+static uint32_t g_trail_off;    // bytes of that file parsed, up to its last complete row
+static char g_trail_tail[24];   // the parsed bytes just before g_trail_off
+static uint32_t g_trail_gen;
+
+static void keep_tail(const char* buf, uint32_t upto) {   // buf[0, upto) ends at g_trail_off
+  uint32_t t = upto < sizeof g_trail_tail ? upto : sizeof g_trail_tail;
+  memcpy(g_trail_tail, buf + upto - t, t);
+}
+
+// A running session only appends rows: read and parse the new ones alone, not the whole file again.
+// The last parsed bytes must read the same, else a new session rewrote the file. False: reload it all.
+static bool trail_grow(uint32_t size) {
+  if (!g_trail || !g_trail_size || size <= g_trail_off || size - g_trail_off > MAX_CSV) return false;
+  uint32_t t = g_trail_off < sizeof g_trail_tail ? g_trail_off : sizeof g_trail_tail;
+  uint32_t n = size - g_trail_off + t, got = 0;
+  char* buf = (char*)malloc(n);
+  bool ok = buf && sys::file_read_at(TRAIL_PATH, g_trail_off - t, buf, n, got) && got >= t && !memcmp(buf, g_trail_tail, t);
+  if (ok) {
+    size_t used;
+    g_ntrail = trail_append(g_trail, g_ntrail, MAX_TRAIL, buf + t, got - t, &used);
+    if (g_ntrail == MAX_TRAIL) g_trail_gen++;   // shortcut: may have dropped the oldest; the map reprojects all
+    g_trail_off += used;
+    keep_tail(buf, used + t);
+    g_trail_size = size;
+  }
+  free(buf);
+  return ok;
+}
 
 void trail_load() {
-  trail_free();
   const char* path = TRAIL_PATH;
-  uint32_t size = g_trail_size = sys::file_size(path);
+  uint32_t size = sys::file_size(path);
+  if (trail_grow(size)) return;
+  trail_free();
+  g_trail_gen++;
+  g_trail_size = size;
   bool sd = false;
   if (!size && storage::mounted()) {
     int64_t s = storage::size(path);
@@ -160,10 +191,12 @@ void trail_load() {
   g_trail = (TrailPoint*)malloc(sizeof(TrailPoint) * MAX_TRAIL);
   uint32_t got = 0;
   bool ok = buf && g_trail && (sd ? storage::read_at(path, 0, buf, size, got) : sys::file_read(path, buf, size, got));
-  if (ok) g_ntrail = parse_trail(buf, got, g_trail, MAX_TRAIL);
+  size_t used = 0;
+  if (ok) g_ntrail = trail_append(g_trail, 0, MAX_TRAIL, buf, got, &used);
+  g_trail_off = used;
+  if (ok) keep_tail(buf, used);
   free(buf);
   if (!g_ntrail) trail_free();
-  g_dirty = true;
 }
 void trail_free() {
   free(g_trail);
@@ -173,4 +206,5 @@ void trail_free() {
 bool trail_changed() { return sys::file_size(TRAIL_PATH) != g_trail_size; }
 int trail_count() { return g_ntrail; }
 const TrailPoint* trail() { return g_trail; }
+uint32_t trail_gen() { return g_trail_gen; }
 }  // namespace mapdata

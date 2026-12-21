@@ -156,6 +156,34 @@ static void trail() {
   for (int i = 1; i < n; i++) assert(q[i].joined);
   n = parse_trail(big.data(), big.size(), q, 1500);   // smaller buffer: the newest 1500
   assert(n == 1500 && q[0].ts == 1797600000u + 5000 && q[1499].ts == 1797600000u + 19990);
+  // appending in pieces, as a live session grows the file, gives the same points as one read
+  TrailPoint* r = (TrailPoint*)malloc(sizeof(TrailPoint) * 4000);
+  size_t off = 0, used;
+  int m = 0;
+  for (size_t cut = 1000; off < big.size(); cut += 777) {   // pieces end mid-row: the torn tail waits
+    size_t to = cut < big.size() ? cut : big.size();
+    m = trail_append(r, m, 4000, big.data() + off, to - off, &used);
+    off += used;
+  }
+  assert(off == big.size() && m == 2000);
+  n = parse_trail(big.data(), big.size(), q, 4000);
+  for (int i = 0; i < n; i++) assert(!memcmp(&q[i], &r[i], sizeof(TrailPoint)));
+  // a full buffer drops its oldest points as rows arrive, and the new first point starts no line
+  off = 0; m = 0;
+  for (size_t cut = 5000; off < big.size(); cut += 3000) {
+    size_t to = cut < big.size() ? cut : big.size();
+    m = trail_append(r, m, 1500, big.data() + off, to - off, &used);
+    off += used;
+  }
+  assert(m == 1500 && r[0].ts == 1797600000u + 5000 && r[1499].ts == 1797600000u + 19990 && !r[0].joined);
+  for (int i = 1; i < m; i++) assert(r[i].joined && r[i].ts == r[i - 1].ts + 10);
+  // the first appended row joins the last one already there; a torn row is left for the next call
+  m = trail_append(r, 0, 8, gaps, strlen(gaps), &used);
+  assert(m == 5 && used == strlen(gaps));
+  const char* more = "1730,50.8801,4.3528,1,0\n1740,50.88";
+  m = trail_append(r, m, 8, more, strlen(more), &used);
+  assert(m == 6 && r[5].joined && r[5].ts == 1730 && used == 24);
+  free(r);
   free(q);
   // fit: 1 km at zoom 22 is ~ 2^22 * 256 / 40075 km * 1.58 = 42000 units
   assert(fit_zoom(0, 0, 280, 180, 16) == 16);

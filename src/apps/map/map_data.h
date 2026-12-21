@@ -32,6 +32,7 @@ void trail_free();
 bool trail_changed();                     // the session wrote to the file since trail_load(): one stat
 int trail_count();
 const mapcore::TrailPoint* trail();
+uint32_t trail_gen();                     // changes when loaded points change place; appends keep it
 
 bool take_dirty();                        // something changed since the last call: redraw
 void mark_dirty();

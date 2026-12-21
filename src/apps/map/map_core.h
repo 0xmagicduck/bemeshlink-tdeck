@@ -69,6 +69,9 @@ struct TrailPoint {
 // Keeps the last max points of the file. A last line without its newline is still being written and
 // is skipped. Returns how many were stored.
 int parse_trail(const char* csv, size_t len, TrailPoint* out, int max);
+// The same, after the n points already in out (a session only appends rows): returns the new count
+// and sets *used to the bytes read up to the last complete line, where the next call starts.
+int trail_append(TrailPoint* out, int n, int max, const char* csv, size_t len, size_t* used);
 // 0 = nobody heard the ping, 1-3 = heard, weak to strong (unknown SNR counts as 2).
 int trail_level(const TrailPoint& t);
 // Highest zoom (at most maxz, at least MIN_Z) at which a span of w x h world pixels at zoom 22 fits
