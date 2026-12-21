@@ -172,7 +172,10 @@ int main() {
     one("HTTP://EXAMPLE.ORG/Path", "http://EXAMPLE.ORG/Path");
     one("Sur WWW.Meshcore.co.uk!", "https://WWW.Meshcore.co.uk");
     one("https://x.be📡 super", "https://x.be");
-    one("https://x.be/café", "https://x.be/caf");
+    one("https://x.be/café", "https://x.be/caf%C3%A9");   // accented letters stay, percent-encoded
+    one("Info : https://fr.wikipedia.org/wiki/Liège📡", "https://fr.wikipedia.org/wiki/Li%C3%A8ge");
+    one("«https://a.be/Ćwierć»", "https://a.be/%C4%86wier%C4%87");
+    one("https://a.be/x×2", "https://a.be/x");
     one("meshcore://channel/add?name=Club&secret=00ff", "meshcore://channel/add?name=Club&secret=00ff");
     one("http:// rien", nullptr);
     one("Écrire à www. ou www..", nullptr);
@@ -191,6 +194,11 @@ int main() {
     assert(find_links(big, lk, 4) == 1 && link_url(big, lk[0], u, sizeof u) == MAX_URL && !strncmp(u, "https://www.b", 13));
     strcat(big, "b");
     assert(find_links(big, lk, 4) == 0);
+    strcpy(big, "https://");   // an accented letter counts its six "%XX%XX" bytes
+    memset(big + 8, 'a', 166); strcpy(big + 174, "é");
+    assert(find_links(big, lk, 4) == 1 && link_url(big, lk[0], u, sizeof u) == MAX_URL && !strcmp(u + 174, "%C3%A9"));
+    strcpy(big + 8, "a"); memset(big + 9, 'a', 166); strcpy(big + 175, "é");
+    assert(find_links(big, lk, 4) == 0);
     // a quote reply offers the links of its body only
     Reply rp;
     assert(parse_reply("@[Tom]\n>https://a..\nvoir www.b.be", rp));
@@ -204,7 +212,11 @@ int main() {
     assert(!strcmp(s, "bemeshlink.app/…/0.4.1/notes.html"));
     const char* t5 = "https://bemeshlink.app/firmware/notes-de-version-complètes";   // one long segment: cut in it
     find_links(t5, lk, 4); link_short(t5, lk[0], s, sizeof s, 30);
-    assert(!strcmp(s, "bemeshlink.app/…-version-compl"));
+    assert(!strcmp(s, "bemeshlink.app/…ion-complètes"));
+    const char* t7 = "https://a.be/ééééééééééééé";   // the cut lands inside a letter: it moves past it
+    find_links(t7, lk, 4); link_short(t7, lk[0], s, sizeof s, 21); assert(!strcmp(s, "a.be/…ééééééé"));
+    const char* t8 = "https://cafécafécafécafé.be/x";
+    find_links(t8, lk, 4); link_short(t8, lk[0], s, sizeof s, 10); assert(!strcmp(s, "cafécaf…"));
     const char* t3 = "https://a-very-long-host-name.example-domain.org/x";
     find_links(t3, lk, 4); link_short(t3, lk[0], s, sizeof s, 20); assert(!strcmp(s, "a-very-long-host-na…"));
     const char* t6 = "https://www.example.org/a?utm=1#x";

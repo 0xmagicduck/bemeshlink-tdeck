@@ -154,6 +154,7 @@ static lv_obj_t* scrim_open() {
   lv_obj_add_flag(g_scrim, LV_OBJ_FLAG_CLICKABLE);
   g_sheet_group = lv_group_create();
   lv_group_set_wrap(g_sheet_group, true);
+  lv_group_set_focus_cb(g_sheet_group, ui::scroll_focused_into_view);   // rows past the sheet's height
   set_indev_group(g_sheet_group);
   return g_scrim;
 }

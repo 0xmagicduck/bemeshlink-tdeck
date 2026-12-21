@@ -20,7 +20,6 @@ lv_color_t avatar_color(const char* name);
 
 // Overlays (overlay.cpp) take the input with their own group.
 void modal_enter(lv_group_t* grp);
-void scroll_focused_into_view(lv_group_t* grp);   // group focus_cb: keeps the focus visible
 void modal_leave();
 bool overlay_close_top();   // ESC: closes the open overlay; false when none
 void overlay_dismiss();     // closes it with no callback (screen change)

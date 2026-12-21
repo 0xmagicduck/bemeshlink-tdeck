@@ -80,6 +80,7 @@ App* current();
 void loop();                        // bg_loop of every app + status bar refresh
 lv_group_t* group();                // focus group bound to keyboard + trackball
 void focus(lv_obj_t* obj);          // add to the group and focus
+void scroll_focused_into_view(lv_group_t* grp);   // focus_cb for an app's own group: keeps the focus visible
 
 // ---- layout ----
 // Header row with back chevron, title and optional right-hand text; returns the header.
