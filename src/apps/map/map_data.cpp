@@ -140,13 +140,15 @@ uint32_t net_fetched_at() { return g_nnodes ? g_epoch : 0; }
 // ---------------------------------------------------------------- wardrive trail
 static constexpr int MAX_TRAIL = 4000;
 static constexpr uint32_t MAX_CSV = 256 * 1024;   // shortcut: reads the file's start only; fine below ~6000 lines
+static constexpr const char* TRAIL_PATH = "/wardrive/trail.csv";   // wds::TRAIL_PATH (apps/wardrive/wd_session.h)
 static TrailPoint* g_trail;
 static int g_ntrail;
+static uint32_t g_trail_size;   // of the flash file it was read from; 0 = from the SD card, or none
 
 void trail_load() {
   trail_free();
-  const char* path = "/wardrive/trail.csv";
-  uint32_t size = sys::file_size(path);
+  const char* path = TRAIL_PATH;
+  uint32_t size = g_trail_size = sys::file_size(path);
   bool sd = false;
   if (!size && storage::mounted()) {
     int64_t s = storage::size(path);
@@ -168,6 +170,7 @@ void trail_free() {
   g_trail = nullptr;
   g_ntrail = 0;
 }
+bool trail_changed() { return sys::file_size(TRAIL_PATH) != g_trail_size; }
 int trail_count() { return g_ntrail; }
 const TrailPoint* trail() { return g_trail; }
 }  // namespace mapdata

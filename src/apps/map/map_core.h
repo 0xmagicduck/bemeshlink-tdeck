@@ -55,10 +55,25 @@ bool qoi_begin(Qoi& q, const uint8_t* data, uint32_t len);
 // Writes up to max_pixels more pixels into out (w * h RGB565, row major).
 QoiStatus qoi_decode(Qoi& q, uint16_t* out, uint32_t max_pixels);
 
-// ---- wardrive trail: "ts,lat,lon,heard_count,best_snr" lines (header line optional) ----
-struct TrailPoint { float lat, lon; uint16_t heard; int8_t snr; uint32_t ts; };
-// Keeps the last max points of the file. Returns how many were stored.
+// ---- wardrive trail: "ts,lat,lon,heard_count,best_snr[,more columns]" lines (header line optional) ----
+constexpr int8_t NO_SNR = -128;         // best_snr left empty: nobody's signal was measured
+constexpr double TRAIL_JOIN_M = 2000;   // farther apart, or
+constexpr uint32_t TRAIL_JOIN_S = 600;  // longer apart: two outings, no line between them
+struct TrailPoint {
+  float lat, lon;
+  uint16_t heard;
+  int8_t snr;       // dB, rounded; NO_SNR when unknown
+  uint8_t joined;   // same outing as the previous point: the map draws a line to it
+  uint32_t ts;
+};
+// Keeps the last max points of the file. A last line without its newline is still being written and
+// is skipped. Returns how many were stored.
 int parse_trail(const char* csv, size_t len, TrailPoint* out, int max);
+// 0 = nobody heard the ping, 1-3 = heard, weak to strong (unknown SNR counts as 2).
+int trail_level(const TrailPoint& t);
+// Highest zoom (at most maxz, at least MIN_Z) at which a span of w x h world pixels at zoom 22 fits
+// in vw x vh screen pixels.
+int fit_zoom(uint32_t w22, uint32_t h22, int vw, int vh, int maxz);
 
 // ---- bemeshlink.app /api/v1/nodes ----
 enum NodeStatus : uint8_t { NS_UP, NS_UNCERTAIN, NS_DOWN, NS_IDLE };

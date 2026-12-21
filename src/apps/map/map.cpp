@@ -2,8 +2,9 @@
 // contacts, the bemeshlink.app repeaters with their health, and the wardrive trail.
 //
 // Input: the trackball pans (all four directions, left included), its click selects what sits under
-// the reticle or opens the menu; keys: i/o or +/- zoom, c centre, m menu, q or backspace quit.
-// Touch: drag to pan, tap a marker, floating buttons. Everything the buttons do is in the menu too.
+// the reticle or opens the menu; keys: i/o or +/- zoom, c centre, w wardrive trail, m menu, q or
+// backspace quit. Touch: drag to pan, tap a marker, floating buttons. Everything the buttons do is in
+// the menu too. ui::open("map", "wardrive") shows the trail layer and frames the trail.
 #include "ui/ui.h"
 #include "core/gps.h"
 #include "core/mesh_api.h"
@@ -49,6 +50,7 @@ lv_obj_t* g_menu;
 lv_obj_t* g_card;
 lv_obj_t* g_layers_panel;
 lv_obj_t* g_empty;
+lv_obj_t* g_legend;
 lv_timer_t* g_timer;
 bool g_quitting;
 
@@ -276,6 +278,36 @@ void center_on_me() {
   refresh_chrome();
 }
 
+// Frames the whole wardrive trail; false when there is none.
+bool fit_trail() {
+  ensure_projection();
+  if (g_np_trail <= 0) return false;
+  P lo = g_ptrail[0], hi = lo;
+  for (int i = 1; i < g_np_trail; i++) {
+    const P& p = g_ptrail[i];
+    if (p.x < lo.x) lo.x = p.x;
+    if (p.y < lo.y) lo.y = p.y;
+    if (p.x > hi.x) hi.x = p.x;
+    if (p.y > hi.y) hi.y = p.y;
+  }
+  // clear of the floating buttons on both sides and of the chip and scale bar
+  g_z = fit_zoom(hi.x - lo.x, hi.y - lo.y, MW - 2 * (EDGE + BTN + EDGE), MH - 2 * (EDGE + BTN), 16);
+  double s = (double)(1 << (P_SHIFT - g_z));
+  g_cx = (lo.x + (double)(hi.x - lo.x) / 2) / s;
+  g_cy = (lo.y + (double)(hi.y - lo.y) / 2) / s;
+  g_view_set = true;
+  g_follow = false;
+  g_layers |= L_TRAIL;
+  moved();
+  refresh_chrome();
+  return true;
+}
+
+void show_trail() {
+  if (mapdata::trail_changed()) { mapdata::trail_load(); g_proj_dirty = true; }   // not polled while the layer is off
+  if (!fit_trail()) ui::toast("Pas encore de trace wardrive", ui::Toast::Info);
+}
+
 // ------------------------------------------------------------------ marker lookup
 struct Hit { SelKind kind; int i; int d2; };
 
@@ -298,6 +330,13 @@ Hit hit_test(int x, int y, int radius) {
 }
 
 // ------------------------------------------------------------------ drawing
+// Trail dots by trail_level(): red when nobody heard the ping, then green, brighter as the signal gets
+// stronger.
+lv_color_t trail_color(int level) {
+  return level == 0 ? ui::color::danger : level == 1 ? lv_color_mix(ui::color::ok, ui::color::bg, 165)
+       : level == 2 ? ui::color::ok : lv_color_lighten(ui::color::ok, 120);
+}
+
 lv_color_t status_color(uint8_t st) {
   return st == NS_UP ? ui::color::ok : st == NS_UNCERTAIN ? ui::color::warn : st == NS_DOWN ? ui::color::danger : ui::color::text_faint;
 }
@@ -445,34 +484,40 @@ void draw_cb(lv_event_t* e) {
     }
   }
 
-  // ---- wardrive trail: a faint path, then dots coloured by what was heard ----
+  // ---- wardrive trail: a thin line along each outing, then one dot per ping, coloured by who heard it ----
   if ((g_layers & L_TRAIL) && g_np_trail > 0) {
     const TrailPoint* t = mapdata::trail();
-    double gap = 300.0 / mpp;   // a jump of more than 300 m is two outings, not a line
-    if (gap < 3) gap = 3;
-    int64_t gap2 = gap > 30000 ? 900000000LL : (int64_t)(gap * gap);
     int px = 0, py = 0;
     bool prev_in = false;
     for (int i = 0; i < g_np_trail; i++) {
       int x, y;
       bool in = to_screen(g_ptrail[i], 40, x, y);
+      bool joined = t[i].joined, last = i + 1 == g_np_trail || !t[i + 1].joined;
       int64_t d2 = (int64_t)(x - px) * (x - px) + (int64_t)(y - py) * (y - py);
-      if (i && in && prev_in && d2 < 9 && i != g_np_trail - 1) continue;   // under 3 px: the next point carries the line on
+      if (joined && in && prev_in && d2 < 9 && !last) continue;   // under 3 px: the next point carries the line on
       bool strip = (y > py ? y : py) + 2 >= clip.y1 - oy && (y < py ? y : py) - 2 <= clip.y2 - oy;
-      if (i && (in || prev_in) && strip && d2 < gap2)
-        line(layer, ox + px, oy + py, ox + x, oy + y, ui::color::text_faint, 2, LV_OPA_50);
+      // a joined pair is at most 2 km apart (TRAIL_JOIN_M): within LVGL's 16-bit coordinates at any zoom
+      if (joined && (in || prev_in) && strip) line(layer, ox + px, oy + py, ox + x, oy + y, ui::color::text_dim, 1, LV_OPA_70);
       px = x; py = y; prev_in = in;
     }
+    lv_color_t col[4];
+    for (int l = 0; l < 4; l++) col[l] = trail_color(l);
     int lx = -100, ly = -100;
-    int r = g_z >= 15 ? 3 : 2;
+    int r = g_z >= 16 ? 4 : g_z >= 14 ? 3 : 2;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE;
+    d.border_color = ui::color::bg;   // a dark rim keeps the dot apart from the road under it
+    d.border_width = r > 2;
     for (int i = 0; i < g_np_trail; i++) {
       int x, y;
-      if (!to_screen(g_ptrail[i], 4, x, y)) continue;
+      if (!to_screen(g_ptrail[i], 6, x, y)) continue;
       if (abs(x - lx) + abs(y - ly) < 2 * r && i != g_np_trail - 1) continue;   // decimate on screen
       lx = x; ly = y;
-      if (!in_strip(y, r)) continue;
-      lv_color_t col = t[i].heard == 0 ? ui::color::danger : t[i].snr >= 0 ? ui::color::ok : ui::color::warn;
-      fill_rect(layer, ox + x - r, oy + y - r, ox + x + r, oy + y + r, col, LV_OPA_COVER, LV_RADIUS_CIRCLE);
+      if (!in_strip(y, r + 1)) continue;
+      d.bg_color = col[trail_level(t[i])];
+      lv_area_t a = {ox + x - r, oy + y - r, ox + x + r, oy + y + r};
+      lv_draw_rect(layer, &d, &a);
     }
   }
 
@@ -664,6 +709,11 @@ void refresh_chrome() {
       lv_obj_remove_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
     } else lv_obj_add_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
   }
+  if (g_legend) {
+    bool show = (g_layers & L_TRAIL) && mapdata::trail_count() && !g_card && !g_menu && lv_obj_has_flag(g_empty, LV_OBJ_FLAG_HIDDEN);
+    if (show) lv_obj_remove_flag(g_legend, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(g_legend, LV_OBJ_FLAG_HIDDEN);
+  }
   if (!g_tiles_ok) set_chip("Mémoire insuffisante pour la carte", true);
   else if ((int32_t)(g_hint_until - sys::millis()) > 0) set_chip("Boule : déplacer · clic : menu", false);
   else if (maptiles::fetching()) set_chip("Téléchargement de la zone…", false);
@@ -700,6 +750,7 @@ void menu_cb(lv_event_t* e) {
     case 3: open_layers(); break;
     case 4: mapapp::offline_open(); break;
     case 5: quit(); break;
+    case 6: show_trail(); break;
   }
 }
 
@@ -719,14 +770,17 @@ void open_menu() {
   lv_obj_set_flex_flow(g_menu, LV_FLEX_FLOW_COLUMN);
   lv_obj_t* col = ui::column(g_menu);
   lv_obj_set_style_pad_row(col, 2, 0);
-  struct { const char* icon; const char* label; } items[] = {
-    {LV_SYMBOL_GPS, "Me centrer"}, {LV_SYMBOL_PLUS, "Zoom avant"}, {LV_SYMBOL_MINUS, "Zoom arrière"},
-    {LV_SYMBOL_LIST, "Calques"}, {LV_SYMBOL_DOWNLOAD, "Cartes hors ligne"}, {LV_SYMBOL_CLOSE, "Quitter la carte"},
+  struct { const char* icon; const char* label; int id; } items[] = {
+    {LV_SYMBOL_GPS, "Me centrer", 0}, {ui::icon::ROUTE, "Voir la trace wardrive", 6}, {LV_SYMBOL_PLUS, "Zoom avant", 1},
+    {LV_SYMBOL_MINUS, "Zoom arrière", 2}, {LV_SYMBOL_LIST, "Calques", 3}, {LV_SYMBOL_DOWNLOAD, "Cartes hors ligne", 4},
+    {LV_SYMBOL_CLOSE, "Quitter la carte", 5},
   };
+  bool trail = mapdata::trail_count() > 0;
   lv_obj_t* first = nullptr;
-  for (int i = 0; i < 6; i++) {
-    lv_obj_t* r = ui::row(col, items[i].icon, items[i].label, nullptr, nullptr, menu_cb, (void*)(intptr_t)i);
-    lv_obj_set_style_min_height(r, 30, 0);
+  for (auto& it : items) {
+    if (it.id == 6 && !trail) continue;
+    lv_obj_t* r = ui::row(col, it.icon, it.label, nullptr, nullptr, menu_cb, (void*)(intptr_t)it.id);
+    lv_obj_set_style_min_height(r, trail ? 28 : 30, 0);   // seven rows still fit without scrolling
     lv_obj_set_style_pad_ver(r, 3, 0);
     if (!first) first = r;
   }
@@ -946,6 +1000,7 @@ void map_event(lv_event_t* e) {
       case '+': case '=': case 'i': case 'I': zoom_to(g_z + 1); break;
       case '-': case 'o': case 'O': zoom_to(g_z - 1); break;
       case 'c': case 'C': center_on_me(); break;
+      case 'w': case 'W': show_trail(); break;
       case 'm': case 'M': open_menu(); break;
       case 'q': case 'Q': case LV_KEY_BACKSPACE: quit(); break;
       default: break;
@@ -1006,6 +1061,41 @@ lv_obj_t* sentinel(lv_obj_t* parent) {
 }
 
 // ------------------------------------------------------------------ lifecycle
+#ifdef BML_SIM
+// BML_MAP_TRAIL=1: a wardrive session running in Brussels. The SD card's sample drive goes into the
+// flash trail file, two thirds at once and a row per call after that (every 3 s). The session pauses
+// for 15 minutes after row 60 (the line breaks there) and nobody hears rows 30 to 41.
+void sim_trail_step() {
+  static char* src;
+  static uint32_t len, pos;
+  static int row;
+  if (!getenv("BML_MAP_TRAIL")) return;
+  if (!src) {
+    int64_t n = storage::size("/wardrive/trail.csv");
+    if (n <= 0 || !(src = (char*)malloc(n + 1)) || !storage::read_at("/wardrive/trail.csv", 0, src, n, len)) return;
+    src[len] = 0;
+    pos = strchr(src, '\n') + 1 - src;   // past the header
+    const char* h = "ts,lat,lon,heard_count,best_snr\n";
+    sys::file_write("/wardrive/trail.csv", h, strlen(h));
+  }
+  for (int burst = row ? 1 : 100; burst > 0 && pos < len; burst--, row++) {
+    char* nl = strchr(src + pos, '\n');
+    if (!nl) break;
+    *nl = 0;
+    unsigned ts;
+    double lat, lon, snr;
+    int heard, got = sscanf(src + pos, "%u,%lf,%lf,%d,%lf", &ts, &lat, &lon, &heard, &snr);
+    pos = nl + 1 - src;
+    if (got < 4) continue;
+    if (row >= 30 && row < 42) heard = 0;
+    char line[96], snrs[16] = "";
+    if (heard && got == 5) snprintf(snrs, sizeof snrs, "%.2f", snr);
+    int n = snprintf(line, sizeof line, "%u,%.6f,%.6f,%d,%s\n", ts + (row > 60 ? 900 : 0), lat, lon, heard, snrs);
+    sys::file_append("/wardrive/trail.csv", line, n);
+  }
+}
+#endif
+
 void tick(lv_timer_t*) {
   if (!g_map) return;
   maptiles::set_online((g_layers & L_ONLINE) && net::state() == net::State::Online);
@@ -1051,6 +1141,15 @@ void tick(lv_timer_t*) {
     bool pulsing = (int32_t)(pulse_until - now) > 0;
     if (now - last_live > (pulsing ? 150u : 20000u)) { last_live = now; redraw = true; }
   }
+  // a running wardrive session appends a row per ping: one stat every 3 s, a reload when it grew
+  static uint32_t last_trail;
+  if (now - last_trail > 3000) {
+    last_trail = now;
+#ifdef BML_SIM
+    sim_trail_step();
+#endif
+    if ((g_layers & L_TRAIL) && mapdata::trail_changed()) mapdata::trail_load();   // marks the data dirty
+  }
   static bool reticle_was;
   bool reticle = (int32_t)(g_reticle_until - now) > 0;
   if (reticle != reticle_was) { reticle_was = reticle; redraw = true; }
@@ -1071,12 +1170,17 @@ void boot() {
 
 void bg_loop() { maptiles::dl_loop(); }
 
-void initial_view() {
+const char* open_arg() {
   const char* arg = ui::open_arg();
 #ifdef BML_SIM
-  // the simulator's "open:" step takes no argument: BML_MAP_ARG=at:lat,lon stands in for it
+  // the simulator's "open:" step takes no argument: BML_MAP_ARG=at:lat,lon or wardrive stands in for it
   if (!*arg && getenv("BML_MAP_ARG")) arg = getenv("BML_MAP_ARG");
 #endif
+  return arg;
+}
+
+void initial_view() {
+  const char* arg = open_arg();
   double lat, lon;
   g_has_pin = false;
   if (!strncmp(arg, "at:", 3) && sscanf(arg + 3, "%lf,%lf", &lat, &lon) == 2 && fabs(lat) <= 85 && fabs(lon) <= 180) {
@@ -1136,6 +1240,9 @@ void create(lv_obj_t* root) {
   }
   mapdata::refresh_contacts();
   mapdata::net_load_cache();
+#ifdef BML_SIM
+  sim_trail_step();
+#endif
   mapdata::trail_load();
 
   g_map = lv_obj_create(root);
@@ -1236,12 +1343,46 @@ void create(lv_obj_t* root) {
   lv_obj_align(g_chip, LV_ALIGN_TOP_MID, 0, EDGE + 7);
   lv_obj_add_flag(g_chip, LV_OBJ_FLAG_HIDDEN);
 
+  // trail legend, bottom left above the scale bar: three greens (weak to strong), then red
+  g_legend = lv_obj_create(root);
+  lv_obj_remove_style_all(g_legend);
+  lv_obj_add_flag(g_legend, LV_OBJ_FLAG_FLOATING);
+  lv_obj_remove_flag(g_legend, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(g_legend, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_opa(g_legend, LV_OPA_90, 0);
+  lv_obj_set_style_bg_color(g_legend, ui::color::surface, 0);
+  lv_obj_set_style_radius(g_legend, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_pad_hor(g_legend, 10, 0);
+  lv_obj_set_style_pad_ver(g_legend, 4, 0);
+  lv_obj_set_style_pad_column(g_legend, 3, 0);
+  lv_obj_set_flex_flow(g_legend, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(g_legend, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  for (int l : {1, 2, 3, -1, 0, -2}) {
+    if (l < 0) {
+      lv_obj_t* k = lv_label_create(g_legend);
+      lv_label_set_text(k, l == -1 ? "Entendu" : "Personne");
+      lv_obj_set_style_text_font(k, ui::font_small, 0);
+      lv_obj_set_style_text_color(k, ui::color::text_dim, 0);
+      lv_obj_set_style_margin_right(k, l == -1 ? 8 : 0, 0);
+      continue;
+    }
+    lv_obj_t* dot = lv_obj_create(g_legend);
+    lv_obj_remove_style_all(dot);
+    lv_obj_set_size(dot, 8, 8);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(dot, trail_color(l), 0);
+  }
+  lv_obj_align(g_legend, LV_ALIGN_BOTTOM_LEFT, EDGE, -40);
+  lv_obj_add_flag(g_legend, LV_OBJ_FLAG_HIDDEN);
+
   int shown = settings::get_int("map_hint", 0);
   if (shown < 3) {
     settings::set_int("map_hint", shown + 1);
     g_hint_until = sys::millis() + 3500;
   }
   maptiles::set_online((g_layers & L_ONLINE) && net::state() == net::State::Online);
+  if (!strcmp(open_arg(), "wardrive")) show_trail();
   focus_map();
   update_tiles();
   g_timer = lv_timer_create(tick, 50, nullptr);
@@ -1268,7 +1409,7 @@ void destroy() {
       lv_obj_add_event_cb(img, free_snapshot, LV_EVENT_DELETE, snap);
     }
   }
-  g_root = g_map = g_sent_prev = g_sent_next = g_chip = g_locate = g_menu = g_card = g_layers_panel = g_empty = nullptr;
+  g_root = g_map = g_sent_prev = g_sent_next = g_chip = g_locate = g_menu = g_card = g_layers_panel = g_empty = g_legend = nullptr;
   g_sel = S_NONE;
   g_nvis = 0;
   maptiles::end();

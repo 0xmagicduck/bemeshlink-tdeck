@@ -29,6 +29,7 @@ uint32_t net_fetched_at();                // mesh clock epoch of the list, 0 if 
 
 void trail_load();                        // /wardrive/trail.csv from flash, else from the SD card
 void trail_free();
+bool trail_changed();                     // the session wrote to the file since trail_load(): one stat
 int trail_count();
 const mapcore::TrailPoint* trail();
 

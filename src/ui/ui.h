@@ -71,7 +71,7 @@ void begin();                       // after lv_init and the display/input drive
 void open(const char* app_id);
 // Opens an app with an argument it reads in create() via open_arg() (copied, <= 95 chars).
 // Conventions: messages "dm:<64 hex pub key>" or "ch:<channel slot>"; nodes "key:<64 hex>";
-// map "at:<lat>,<lon>".
+// map "at:<lat>,<lon>" or "wardrive" (trail layer on, framed).
 void open(const char* app_id, const char* arg);
 const char* open_arg();             // "" when opened without an argument
 void back();                        // app's on_back first, then previous screen
