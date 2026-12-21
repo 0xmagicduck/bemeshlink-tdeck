@@ -117,9 +117,13 @@ bool in_privacy_zone(const SchedConfig& c, double lat, double lon);
 // ---- odometer: ignores GPS jitter by only counting steps of STEP_M or more ----
 struct Odometer {
   static constexpr double STEP_M = 15;
-  bool has = false;
+  static constexpr uint32_t MOVING_MS = 20000;   // a 15 m step at walking pace takes ~13 s
+  bool has = false, stepped = false;
   double lat = 0, lon = 0, total_m = 0;
-  void feed(double la, double lo);
+  uint32_t step_ms = 0;
+  void feed(double la, double lo, uint32_t now_ms);
+  // Moved for real lately: the GPS speed alone reads a few km/h of jitter on a parked device.
+  bool moving(uint32_t now_ms) const { return stepped && now_ms - step_ms < MOVING_MS; }
 };
 
 // Upload retry delay after `failures` consecutive failures: 15 s doubling up to 10 min.

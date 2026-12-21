@@ -264,11 +264,11 @@ Verdict decide(const SchedConfig& c, const SchedState& s, bool fix_ok, double la
   return v;
 }
 
-void Odometer::feed(double la, double lo) {
+void Odometer::feed(double la, double lo, uint32_t now_ms) {
   if (!has) { has = true; lat = la; lon = lo; return; }
   double d = metres(lat, lon, la, lo);
   if (d < STEP_M) return;
-  if (d < 5000) total_m += d;   // a jump this big is a bad fix or a cold start, not a drive
+  if (d < 5000) { total_m += d; stepped = true; step_ms = now_ms; }   // a bigger jump is a bad fix or a cold start
   lat = la; lon = lo;
 }
 

@@ -30,7 +30,9 @@ bool g_actions_running;
 lv_obj_t *g_set_dist, *g_set_every, *g_set_priv, *g_set_home, *g_set_send;
 // repeaters view: one row per repeater (user data = its index), rebuilt when a new one appears
 lv_obj_t* g_rep_rows[64];
-int g_rep_n;
+int g_rep_n, g_rep_order[64];
+int g_rep_kept;     // rows of the previous build that keep their place: a new repeater goes below
+int g_rep_return;   // repeater index + 1 whose map was opened: back from the map lands on its row
 uint32_t g_rep_pings;
 lv_obj_t* g_sum_upload;   // summary: the upload state keeps changing after the stop
 
@@ -58,7 +60,7 @@ void fmt_snr(float snr, char* out, size_t n) {
 
 void fmt_dist(float m, char* out, size_t n) {
   if (m < 1000) snprintf(out, n, "%d m", (int)(m + 0.5f));
-  else { snprintf(out, n, m < 10000 ? "%.1f km" : "%.0f km", m / 1000); comma(out); }
+  else { snprintf(out, n, m < 9950 ? "%.1f km" : "%.0f km", m / 1000); comma(out); }
 }
 
 void fmt_wait(uint32_t s, char* out, size_t n) {
@@ -191,7 +193,7 @@ void refresh_live() {
       wd::Verdict v = wds::verdict();
       gps::Fix f = wds::fix();
       char kmh[24] = "";   // the speed tells the GPS follows you, and why the next ping is near or far
-      if (f.speed_kmh >= 2) snprintf(kmh, sizeof kmh, " · %d km/h", (int)(f.speed_kmh + 0.5f));
+      if (wds::moving() && f.speed_kmh >= 2) snprintf(kmh, sizeof kmh, " · %d km/h", (int)(f.speed_kmh + 0.5f));
       dot = ui::color::accent;
       if (wds::skipped() && (v.d == wd::Decision::Move || v.d == wd::Decision::Covered)) {
         dot = ui::color::info;
@@ -245,6 +247,18 @@ void refresh_live() {
   lv_obj_t* ratio = lv_obj_get_parent(g_stat[3]);   // no ratio before a first ping
   if (st.pings) lv_obj_remove_flag(ratio, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(ratio, LV_OBJ_FLAG_HIDDEN);
+  // "entendus" goes while the figures fill the row (3-digit pings, 2-digit km)
+  if (st.pings) {
+    lv_obj_t* row = lv_obj_get_parent(ratio);
+    lv_obj_t* heard = lv_obj_get_child(ratio, 1);
+    lv_obj_update_layout(row);
+    lv_area_t a, r;
+    lv_obj_get_coords(g_stat[3], &a);   // the figure stays put whether its caption shows or not
+    lv_obj_get_coords(row, &r);
+    int32_t end = a.x2 + lv_obj_get_style_pad_column(ratio, 0) + lv_text_get_width("entendus", 8, ui::font_small, 0);
+    if (end > r.x2 - lv_obj_get_style_pad_right(row, 0)) lv_obj_add_flag(heard, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(heard, LV_OBJ_FLAG_HIDDEN);
+  }
 
   // the ping being heard, else the last one; after a session, its summary
   bool live = ph == wds::Phase::Pinging || ph == wds::Phase::Discovering;
@@ -515,6 +529,7 @@ void on_repeater(lv_event_t* e) {
   if (!r.has_pos) { ui::toast("Position inconnue : ce relais ne l’a pas annoncée.", ui::Toast::Info); return; }
   char arg[48];
   snprintf(arg, sizeof arg, "at:%.6f,%.6f", r.lat_e6 / 1e6, r.lon_e6 / 1e6);
+  g_rep_return = (int)(intptr_t)lv_event_get_user_data(e) + 1;
   ui::open("map", arg);
 }
 
@@ -531,12 +546,14 @@ void build_repeaters() {
                     wds::running() ? "Ceux qui entendent vos pings s’ajouteront ici." : "Démarrez une session pour voir qui vous entend.");
     return;
   }
-  int order[64];
-  for (int i = 0; i < n; i++) order[i] = i;
-  for (int i = 1; i < n; i++) {   // most heard first, then best signal; insertion sort, n <= 64
+  int* order = g_rep_order;
+  int kept = g_rep_kept < n ? g_rep_kept : 0;   // indices are in the order first heard: the new ones are kept..n-1
+  g_rep_kept = 0;
+  for (int i = kept; i < n; i++) order[i] = i;
+  for (int i = kept + 1; i < n; i++) {   // most heard first, then best signal; insertion sort, n <= 64
     int x = order[i], j = i;
     const wds::Repeater& a = wds::repeater(x);
-    for (; j > 0; j--) {
+    for (; j > kept; j--) {
       const wds::Repeater& b = wds::repeater(order[j - 1]);
       if (b.heard > a.heard || (b.heard == a.heard && (!a.has_snr || (b.has_snr && b.snr >= a.snr)))) break;
       order[j] = order[j - 1];
@@ -560,8 +577,25 @@ void build_repeaters() {
   lv_obj_set_style_pad_all(note, 8, 0);
 }
 
+// The focused row's repeater index, -1 when the focus is elsewhere.
+int focused_repeater() {
+  lv_obj_t* f = lv_group_get_focused(ui::group());
+  for (int k = 0; k < g_rep_n; k++) if (g_rep_rows[k] == f) return (int)(intptr_t)lv_obj_get_user_data(f);
+  return -1;
+}
+
+void focus_repeater(int i) {
+  for (int k = 0; k < g_rep_n; k++) if ((int)(intptr_t)lv_obj_get_user_data(g_rep_rows[k]) == i) lv_group_focus_obj(g_rep_rows[k]);
+}
+
 void refresh_repeaters() {
-  if (wds::repeater_count() != g_rep_n) { build(); return; }   // a new one: rebuild in order
+  if (wds::repeater_count() != g_rep_n) {   // a new one: add its row below, the focus stays on the same repeater
+    int f = focused_repeater();
+    g_rep_kept = g_rep_n;
+    build();
+    focus_repeater(f);
+    return;
+  }
   if (wds::stats().pings == g_rep_pings) return;
   g_rep_pings = wds::stats().pings;
   for (int k = 0; k < g_rep_n; k++) rep_refresh_row(g_rep_rows[k]);
@@ -618,7 +652,7 @@ void build_summary() {
   fact(facts, "Entendus", st.pings ? b : "-");
   snprintf(b, sizeof b, "%u", (unsigned)st.repeaters);
   fact(facts, "Relais", b);
-  qr_box(top, 92, "Carte sur le téléphone", 124);
+  qr_box(top, 100, "Carte sur le téléphone", 124);   // 29 modules of 3 px: 2 px ones do not scan from arm's length
   best_line(b, sizeof b);
   fact(page, "Meilleur", b[0] ? b : "aucun");
   upload_line(b, sizeof b);
@@ -785,8 +819,12 @@ void tick(lv_timer_t*) {
 
 void create(lv_obj_t* root) {
   g_root = root;
-  g_view = View::Live;
+  // back from a repeater's map: its row again
+  // shortcut: Home from the map also lands there next time, upgrade if nav tells back from home
+  g_view = g_rep_return ? View::Repeaters : View::Live;
   build();
+  focus_repeater(g_rep_return - 1);
+  g_rep_return = 0;
   g_timer = lv_timer_create(tick, 200, nullptr);
 }
 

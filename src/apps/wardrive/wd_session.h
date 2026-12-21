@@ -73,6 +73,7 @@ int ping_now();
 Phase phase();
 wd::Verdict verdict();              // the scheduler's last decision, for the countdown
 bool skipped();                     // the last automatic ping due was skipped: already measured there
+bool moving();                      // the odometer stepped lately: the GPS speed is not just jitter
 uint32_t phase_left_ms();           // Pinging / Discovering
 const Result& live();               // the ping being listened to
 int history_count();

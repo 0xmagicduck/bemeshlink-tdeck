@@ -418,7 +418,7 @@ bool begin_ping(bool manual, const gps::Fix& f) {
   g_sent_len = wd_mesh::send_ping(text, g_sent, sizeof g_sent);
   if (!g_sent_len) return false;
   g_where = where_of(f);
-  g_speed = f.speed_kmh;
+  g_speed = g_odo.moving(now_ms()) ? f.speed_kmh : 0;
   g_sats = f.sats;
   g_cov.add(f.lat, f.lon);
   g_skipped = false;
@@ -548,7 +548,7 @@ void loop() {
   gps::Fix f = wd_mesh::fix();
   bool ok = fix_ok(f);
   if (ok) {
-    g_odo.feed(f.lat, f.lon);
+    g_odo.feed(f.lat, f.lon, now);
     if ((float)g_odo.total_m != g_stats.dist_m) { g_stats.dist_m = (float)g_odo.total_m; changed(); }
   }
   if (g_phase == Phase::Pinging) {
@@ -641,6 +641,7 @@ int ping_now() {
 Phase phase() { return g_phase; }
 wd::Verdict verdict() { return g_verdict; }
 bool skipped() { return g_skipped; }
+bool moving() { return g_running && g_odo.moving(now_ms()); }
 uint32_t phase_left_ms() {
   int32_t d = (int32_t)(g_until - now_ms());
   return d > 0 ? d : 0;

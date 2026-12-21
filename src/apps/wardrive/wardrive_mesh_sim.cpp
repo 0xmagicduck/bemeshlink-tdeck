@@ -109,7 +109,7 @@ gps::Fix fix() {
   gps::Fix f = gps::fix();
   if (flag("nofix")) { f.valid = false; f.sats = 2; return f; }
   double t = flag("parked") ? 0 : sys::millis() / 1000.0;
-  f.speed_kmh = flag("parked") ? 0 : 32.4f;
+  f.speed_kmh = flag("parked") ? 4.3f : 32.4f;   // parked: the jitter the device reads from 2 s fixes
   if (flag("back") && t > 100) t = t < 200 ? 200 - t : 0;
   f.lat += t * 9 * 0.7071 / 111195.0;              // 9 m/s towards the north-east
   f.lon += t * 9 * 0.7071 / (111195.0 * 0.6312);   // cos(50.85 deg)

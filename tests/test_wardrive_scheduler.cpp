@@ -89,13 +89,14 @@ static void test_covered() {
 
 static void test_odometer() {
   Odometer o;
-  o.feed(LAT, LON);
-  for (int i = 1; i <= 20; i++) o.feed(north(i % 2 ? 4 : -4), LON);      // jitter while parked
-  assert(o.total_m == 0);
-  for (int i = 1; i <= 10; i++) o.feed(north(i * 20.0), LON);            // a 200 m drive
+  o.feed(LAT, LON, 0);
+  for (int i = 1; i <= 20; i++) o.feed(north(i % 2 ? 4 : -4), LON, i * 2000);   // jitter while parked
+  assert(o.total_m == 0 && !o.moving(40000));   // ~4 m per 2 s fix would read 7 km/h of GPS speed
+  for (int i = 1; i <= 10; i++) o.feed(north(i * 20.0), LON, 40000 + i * 2000);   // a 200 m drive
   assert(fabs(o.total_m - 200) < 2);
-  o.feed(north(50000), LON);                                             // a wild fix
-  assert(fabs(o.total_m - 200) < 2);
+  assert(o.moving(61000) && !o.moving(60000 + Odometer::MOVING_MS));   // parked again after the drive
+  o.feed(north(50000), LON, 90000);                                    // a wild fix
+  assert(fabs(o.total_m - 200) < 2 && !o.moving(91000));
 }
 
 static void test_backoff() {

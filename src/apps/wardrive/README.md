@@ -74,7 +74,8 @@ ts,lat,lon,heard_count,best_snr,speed_kmh,sats
 * `ts`: UTC epoch seconds of the ping; `lat`, `lon`: degrees, 6 decimals.
 * `heard_count`: distinct repeaters that heard the ping (echo or discovery answer); 0 = nobody.
 * `best_snr`: best SNR in dB measured here (direct echo or discovery answer); empty when none was measured.
-* `speed_kmh`, `sats`: GPS speed and satellites in use at the ping. Columns may be added at the end: a reader
+* `speed_kmh`, `sats`: GPS speed (from position deltas between fixes 2 s apart; 0 unless the 15 m odometer
+  stepped in the last 20 s, as jitter alone reads a few km/h) and satellites in use at the ping. Columns may be added at the end: a reader
   takes the first five by position.
 
 Append-only during a session; a reader should ignore a last line without a newline.
