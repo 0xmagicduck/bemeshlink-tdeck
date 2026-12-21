@@ -3,7 +3,9 @@
 #include "core/mesh_api.h"
 #include "core/net.h"
 #include "core/settings.h"
+#include "core/sound.h"
 #include "core/sys.h"
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +32,9 @@ constexpr uint32_t BATCH_WAIT_MS = 60000; // while driving, an open segment is s
 constexpr uint32_t TRAIL_MAX_ROWS = 2000; // ~90 KB
 constexpr const char* SESSION_PATH = "/wardrive/session.bin";
 constexpr const char* API_KEY = "brumesh";   // the public key every bemeshlink.app client uses
-constexpr uint32_t SAVED_MAGIC = 0x57440001;
+constexpr uint32_t SAVED_MAGIC_V1 = 0x57440001;   // stats + repeater ids only
+constexpr uint32_t SAVED_MAGIC = 0x57440002;
+constexpr int MAX_REPS = 64;
 
 Config g_cfg;
 Stats g_stats;
@@ -39,6 +43,8 @@ Phase g_phase = Phase::Off;
 wd::Verdict g_verdict;
 wd::SchedState g_sched;
 wd::Odometer g_odo;
+wd::Covered g_cov;
+bool g_skipped;
 uint32_t g_changes;
 
 Result g_live;
@@ -46,12 +52,14 @@ wd::Where g_where;
 uint32_t g_until, g_tag;
 uint8_t g_sent[184];   // MAX_PACKET_PAYLOAD: a 31-character node name makes a 67-byte ping
 int g_sent_len;
+float g_speed;          // GPS speed and satellites at the ping, for the trail
+uint8_t g_sats;
 
 Result* g_hist;   // ring in PSRAM
 int g_hist_n, g_hist_head;
 
-char g_ids[64][9];
-int g_nids;
+Repeater* g_reps;   // PSRAM
+int g_nreps;
 
 struct Rx { char id[9]; float snr; wd::Where w; };
 Rx g_rx[12];
@@ -186,6 +194,7 @@ void on_reply(const net::Response& r, void*) {
   if (r.status >= 200 && r.status < 300) {
     int got = wd::parse_upload_reply(r.body.c_str());
     g_uploaded += got >= 0 ? (uint32_t)got : (uint32_t)n;
+    settings::set_int("wd_up", (int32_t)g_uploaded);   // so "Synchronisé" survives a reboot
     g_items = g_items > (uint32_t)lines ? g_items - lines : 0;
     drop_head();
     g_failures = 0;
@@ -248,53 +257,126 @@ void upload_tick() {
 }
 
 // ---------------------------------------------------------------- session file and trail
-struct Saved {
+struct SavedV1 {
   uint32_t magic;
   Stats stats;
   int nids;
   char ids[64][9];
   uint32_t trail_rows;
 };
+// Written up to the last repeater in use, so a short session stays a few hundred bytes.
+struct Saved {
+  uint32_t magic;
+  Stats stats;
+  uint32_t trail_rows;
+  int nreps;
+  Repeater reps[MAX_REPS];
+};
+constexpr uint32_t saved_size(int n) { return offsetof(Saved, reps) + n * sizeof(Repeater); }
 
 void save_session() {
   Saved* s = (Saved*)calloc(1, sizeof(Saved));
   if (!s) return;
   s->magic = SAVED_MAGIC;
   s->stats = g_stats;
-  s->nids = g_nids;
-  memcpy(s->ids, g_ids, sizeof g_ids);
   s->trail_rows = g_trail_rows;
-  sys::file_write(SESSION_PATH, s, sizeof *s);
+  s->nreps = g_reps ? g_nreps : 0;
+  if (s->nreps) memcpy(s->reps, g_reps, s->nreps * sizeof(Repeater));
+  sys::file_write(SESSION_PATH, s, saved_size(s->nreps));
   free(s);
 }
 
 void load_session() {
-  Saved* s = (Saved*)calloc(1, sizeof(Saved));
+  constexpr uint32_t cap = sizeof(Saved) > sizeof(SavedV1) ? sizeof(Saved) : sizeof(SavedV1);
+  void* buf = calloc(1, cap);
   uint32_t len = 0;
-  if (s && sys::file_read(SESSION_PATH, s, sizeof *s, len) && len == sizeof *s && s->magic == SAVED_MAGIC) {
+  if (!buf || !g_reps || !sys::file_read(SESSION_PATH, buf, cap, len) || len < offsetof(Saved, reps)) { free(buf); return; }
+  Saved* s = (Saved*)buf;
+  SavedV1* v1 = (SavedV1*)buf;
+  if (s->magic == SAVED_MAGIC && s->nreps >= 0 && s->nreps <= MAX_REPS && len == saved_size(s->nreps)) {
     g_stats = s->stats;
-    g_nids = s->nids < 0 || s->nids > 64 ? 0 : s->nids;
-    memcpy(g_ids, s->ids, sizeof g_ids);
-    for (auto& id : g_ids) id[8] = 0;
     g_trail_rows = s->trail_rows;
-    g_odo.total_m = g_stats.dist_m;
+    g_nreps = s->nreps;
+    memcpy(g_reps, s->reps, g_nreps * sizeof(Repeater));
+  } else if (v1->magic == SAVED_MAGIC_V1 && len == sizeof(SavedV1)) {
+    // the layout before per-repeater aggregates: keep the counters and the ids, the rest starts empty
+    g_stats = v1->stats;
+    g_trail_rows = v1->trail_rows;
+    g_nreps = v1->nids < 0 || v1->nids > MAX_REPS ? 0 : v1->nids;
+    memset(g_reps, 0, MAX_REPS * sizeof(Repeater));
+    for (int i = 0; i < g_nreps; i++) memcpy(g_reps[i].id, v1->ids[i], 8);
   }
-  free(s);
+  for (int i = 0; i < g_nreps; i++) g_reps[i].id[8] = 0;
+  g_odo.total_m = g_stats.dist_m;
+  free(buf);
 }
 
 void trail_row(const Result& r, const wd::Where& w) {
   if (g_trail_rows >= TRAIL_MAX_ROWS) return;
-  char row[96], snr[16] = "";
+  char row[112], snr[16] = "";
   float best;
   if (r.best_snr(best)) snprintf(snr, sizeof snr, "%.2f", best);
-  int n = snprintf(row, sizeof row, "%u,%.6f,%.6f,%d,%s\n", (unsigned)w.ts, w.lat, w.lon, r.unique(), snr);
+  int n = snprintf(row, sizeof row, "%u,%.6f,%.6f,%d,%s,%.1f,%u\n", (unsigned)w.ts, w.lat, w.lon, r.unique(), snr,
+                   g_speed, g_sats);
   if (sys::file_append(TRAIL_PATH, row, n)) g_trail_rows++;
 }
 
-void note_repeater(const char* id) {
-  for (int i = 0; i < g_nids; i++) if (!strcmp(g_ids[i], id)) return;
-  if (g_nids < 64) snprintf(g_ids[g_nids++], 9, "%s", id);
-  g_stats.repeaters = g_nids;
+// A session resumed after a reboot: the places already pinged come back from the trail.
+void cov_from_trail() {
+  uint32_t cap = TRAIL_MAX_ROWS * 64, len = 0;
+  char* buf = (char*)malloc(cap + 1);
+  if (buf && sys::file_read(TRAIL_PATH, buf, cap, len)) {
+    buf[len] = 0;
+    for (char* p = strchr(buf, '\n'); p; p = strchr(p, '\n')) {   // the first line is the header
+      double la, lo;
+      if (sscanf(++p, "%*u,%lf,%lf", &la, &lo) == 2) g_cov.add(la, lo);
+    }
+  }
+  free(buf);
+}
+
+Repeater* find_or_add(const char* id) {
+  if (!g_reps) return nullptr;
+  for (int i = 0; i < g_nreps; i++) if (!strcmp(g_reps[i].id, id)) return &g_reps[i];
+  if (g_nreps >= MAX_REPS) return nullptr;
+  Repeater* p = &g_reps[g_nreps++];
+  memset(p, 0, sizeof *p);
+  snprintf(p->id, sizeof p->id, "%s", id);
+  return p;
+}
+
+// Folds one ping into the per-repeater aggregates (an echo and an answer from one repeater count once).
+void note_repeaters(const Result& r) {
+  for (int i = 0; i < r.n; i++) {
+    const wd::Heard& h = r.heard[i];
+    Repeater* p = find_or_add(h.id);
+    if (!p) continue;
+    bool first = true;
+    for (int j = 0; j < i && first; j++) first = strcmp(r.heard[j].id, h.id) != 0;
+    if (first) { p->heard++; p->last_ts = r.ts; }
+    if (h.has_snr && (!p->has_snr || h.snr > p->snr)) { p->has_snr = true; p->snr = h.snr; }
+    if (h.disc) {
+      if (!p->has_remote || h.remote_snr > p->remote_snr) { p->has_remote = true; p->remote_snr = h.remote_snr; }
+      if (p->key_len != 8 || memcmp(p->key, h.key, 8)) {   // the real key beats a guess from a one-byte hop id
+        memcpy(p->key, h.key, 8);
+        p->key_len = 8;
+        p->has_pos = false;
+        p->far_m = 0;
+      }
+    }
+    if (!p->has_pos) {
+      mesh_api::Contact c;
+      if (find_contact(p->id, p->key, p->key_len, c)) {
+        if (!p->key_len) { memcpy(p->key, c.pub_key, 8); p->key_len = 8; }
+        if (c.lat_e6 || c.lon_e6) { p->has_pos = true; p->lat_e6 = c.lat_e6; p->lon_e6 = c.lon_e6; }
+      }
+    }
+    if (p->has_pos) {   // every entry: the position may only be known from this ping's discovery answer
+      float d = (float)wd::metres(p->lat_e6 / 1e6, p->lon_e6 / 1e6, r.lat, r.lon);
+      if (d > p->far_m) p->far_m = d;
+    }
+  }
+  g_stats.repeaters = g_nreps;
 }
 
 // ---------------------------------------------------------------- passive hearings
@@ -336,19 +418,23 @@ bool begin_ping(bool manual, const gps::Fix& f) {
   g_sent_len = wd_mesh::send_ping(text, g_sent, sizeof g_sent);
   if (!g_sent_len) return false;
   g_where = where_of(f);
+  g_speed = g_odo.moving(now_ms()) ? f.speed_kmh : 0;
+  g_sats = f.sats;
+  g_cov.add(f.lat, f.lon);
+  g_skipped = false;
   memset(&g_live, 0, sizeof g_live);
   g_live.ts = g_where.ts;
   g_live.lat = f.lat;
   g_live.lon = f.lon;
   g_live.manual = manual;
-  g_sched = {true, f.lat, f.lon, now_ms() / 1000};
+  g_sched = {true, f.lat, f.lon, now_ms() / 1000, 0};
   g_phase = Phase::Pinging;
   g_until = now_ms() + LISTEN_MS;
   changed();
   return true;
 }
 
-void finish_ping() {
+void finish_ping(bool sound) {
   wd::Origin o = origin();
   char line[700];
   Batch b;
@@ -365,7 +451,8 @@ void finish_ping() {
   enqueue(b, false);
   g_stats.pings++;
   if (g_live.n) g_stats.answered++;
-  for (int i = 0; i < g_live.n; i++) note_repeater(g_live.heard[i].id);
+  note_repeaters(g_live);
+  if (sound && g_cfg.sound) sound::ping_result(g_live.unique());
   trail_row(g_live, g_where);
   if (g_hist) {
     g_hist_head = (g_hist_head + 1) % HIST;
@@ -408,6 +495,8 @@ void load_config() {
   g_cfg.every_s = (uint16_t)settings::get_int("wd_every", 120);
   g_cfg.privacy_m = (uint16_t)settings::get_int("wd_priv", 0);
   g_cfg.disc = settings::get_int("wd_disc", 1) != 0;
+  g_cfg.skip_covered = settings::get_int("wd_skip", 1) != 0;
+  g_cfg.sound = settings::get_int("wd_snd", 1) != 0;
   g_cfg.auto_upload = settings::get_int("wd_auto", 1) != 0;
   g_cfg.has_home = settings::get_int("wd_home", 0) != 0;
   g_cfg.home_lat = settings::get_int("wd_hlat", 0) / 1e6;
@@ -437,10 +526,14 @@ void boot() {
   wd_mesh::poll();   // lets the simulator reset its files before they are read
   load_config();
   g_hist = (Result*)calloc(HIST, sizeof(Result));
+  g_reps = (Repeater*)calloc(MAX_REPS, sizeof(Repeater));
+  g_cov.init(TRAIL_MAX_ROWS);
+  g_uploaded = (uint32_t)settings::get_int("wd_up", 0);
   q_boot();
   load_session();
   mesh_api::subscribe(on_event, nullptr);
   if (settings::get_int("wd_run", 0)) {   // rebooted mid-session (power cut in the car): carry on
+    cov_from_trail();
     g_running = true;
     g_stats.ended = 0;
     g_phase = Phase::WaitFix;
@@ -455,7 +548,7 @@ void loop() {
   gps::Fix f = wd_mesh::fix();
   bool ok = fix_ok(f);
   if (ok) {
-    g_odo.feed(f.lat, f.lon);
+    g_odo.feed(f.lat, f.lon, now);
     if ((float)g_odo.total_m != g_stats.dist_m) { g_stats.dist_m = (float)g_odo.total_m; changed(); }
   }
   if (g_phase == Phase::Pinging) {
@@ -471,21 +564,29 @@ void loop() {
       g_until = now + DISC_MS;
       changed();
     } else {
-      finish_ping();
+      finish_ping(true);
     }
     return;
   }
   if (g_phase == Phase::Discovering) {
-    if ((int32_t)(now - g_until) >= 0) finish_ping();
+    if ((int32_t)(now - g_until) >= 0) finish_ping(true);
     return;
   }
   rx_flush(false);
-  wd::Verdict v = wd::decide(sched_config(), g_sched, ok, f.lat, f.lon, now / 1000);
+  wd::Verdict v = wd::decide(sched_config(), g_sched, ok, f.lat, f.lon, now / 1000, g_cfg.skip_covered ? &g_cov : nullptr);
   Phase p = v.d == wd::Decision::NoFix ? Phase::WaitFix : v.d == wd::Decision::Privacy ? Phase::Privacy : Phase::Waiting;
   if (p != g_phase || v.d != g_verdict.d || v.wait_s != g_verdict.wait_s || v.left_m != g_verdict.left_m) changed();
   g_phase = p;
   g_verdict = v;
   if (v.d == wd::Decision::Ping) begin_ping(false, f);
+  if (v.d == wd::Decision::Covered) {
+    // measure from here as if a ping had gone, but keep the real ping's time: no airtime was spent
+    g_sched.pinged = true;
+    g_sched.lat = f.lat;
+    g_sched.lon = f.lon;
+    g_sched.skipped_s = now / 1000;
+    g_skipped = true;
+  }
 }
 
 bool running() { return g_running; }
@@ -497,13 +598,15 @@ void start() {
   memset(&g_stats, 0, sizeof g_stats);
   g_stats.started = epoch_of(wd_mesh::fix());
   if (!g_stats.started) g_stats.started = mesh_api::now();
-  g_nids = 0;
+  g_nreps = 0;
+  g_cov.clear();
+  g_skipped = false;
   g_odo = wd::Odometer();
-  g_sched = {false, 0, 0, 0};
+  g_sched = {false, 0, 0, 0, 0};
   g_hist_n = 0;
   g_nrx = 0;
   memset(&g_live, 0, sizeof g_live);
-  const char* header = "ts,lat,lon,heard_count,best_snr\n";
+  const char* header = "ts,lat,lon,heard_count,best_snr,speed_kmh,sats\n";   // the map reads the first five
   sys::file_write(TRAIL_PATH, header, strlen(header));
   g_trail_rows = 0;
   g_phase = Phase::WaitFix;
@@ -513,12 +616,13 @@ void start() {
 
 void stop() {
   if (!g_running) return;
-  if (g_phase == Phase::Pinging || g_phase == Phase::Discovering) finish_ping();   // keep what was heard
+  if (g_phase == Phase::Pinging || g_phase == Phase::Discovering) finish_ping(false);   // keep what was heard
   rx_flush(true);
   g_running = false;
   settings::set_int("wd_run", 0);
   g_phase = Phase::Off;
-  g_stats.ended = mesh_api::now();
+  g_stats.ended = epoch_of(wd_mesh::fix());   // the clock the start was read from
+  if (!g_stats.ended) g_stats.ended = mesh_api::now();
   save_session();
   seal();             // the next upload pass sends everything
   g_next_try = 0;
@@ -536,6 +640,8 @@ int ping_now() {
 
 Phase phase() { return g_phase; }
 wd::Verdict verdict() { return g_verdict; }
+bool skipped() { return g_skipped; }
+bool moving() { return g_running && g_odo.moving(now_ms()); }
 uint32_t phase_left_ms() {
   int32_t d = (int32_t)(g_until - now_ms());
   return d > 0 ? d : 0;
@@ -544,6 +650,20 @@ const Result& live() { return g_live; }
 int history_count() { return g_hist ? g_hist_n : 0; }
 const Result& history(int i) { return g_hist[((g_hist_head - i) % HIST + HIST) % HIST]; }
 const Stats& stats() { return g_stats; }
+int repeater_count() { return g_reps ? g_nreps : 0; }
+const Repeater& repeater(int i) { return g_reps[i]; }
+
+bool find_contact(const char* id, const uint8_t* key, int key_len, mesh_api::Contact& c) {
+  if (key && key_len) return mesh_api::contact_find(key, key_len, c);
+  uint8_t prefix[4];
+  int len = (int)strlen(id) / 2;
+  for (int i = 0; i < len && i < 4; i++) {
+    unsigned v;
+    sscanf(id + 2 * i, "%2x", &v);
+    prefix[i] = (uint8_t)v;
+  }
+  return len > 0 && mesh_api::contact_find(prefix, len < 4 ? len : 4, c);
+}
 
 Queue queue() {
   Queue q;
@@ -572,6 +692,8 @@ void save_config() {
   settings::set_int("wd_every", g_cfg.every_s);
   settings::set_int("wd_priv", g_cfg.privacy_m);
   settings::set_int("wd_disc", g_cfg.disc);
+  settings::set_int("wd_skip", g_cfg.skip_covered);
+  settings::set_int("wd_snd", g_cfg.sound);
   settings::set_int("wd_auto", g_cfg.auto_upload);
   settings::set_int("wd_home", g_cfg.has_home);
   settings::set_int("wd_hlat", (int32_t)(g_cfg.home_lat * 1e6));

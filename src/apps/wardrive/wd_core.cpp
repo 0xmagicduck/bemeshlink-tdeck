@@ -214,27 +214,61 @@ bool in_privacy_zone(const SchedConfig& c, double lat, double lon) {
   return c.privacy_m && c.has_home && metres(c.home_lat, c.home_lon, lat, lon) < c.privacy_m;
 }
 
-Verdict decide(const SchedConfig& c, const SchedState& s, bool fix_ok, double lat, double lon, uint32_t now_s) {
+Covered::~Covered() { free(pts); }
+
+bool Covered::init(int capacity) {
+  free(pts);
+  pts = (int32_t(*)[2])calloc(capacity, sizeof *pts);
+  cap = pts ? capacity : 0;
+  clear();
+  return pts != nullptr;
+}
+
+void Covered::add(double lat, double lon) {
+  if (!cap) return;
+  pts[head][0] = (int32_t)lround(lat * 1e6);
+  pts[head][1] = (int32_t)lround(lon * 1e6);
+  head = (head + 1) % cap;
+  if (n < cap) n++;
+}
+
+bool Covered::near(double lat, double lon, double r_m) const {
+  int32_t la = (int32_t)lround(lat * 1e6), lo = (int32_t)lround(lon * 1e6);
+  float ky = 0.111195f, kx = ky * (float)cos(lat * M_PI / 180), r2 = (float)(r_m * r_m);   // metres per 1e-6 degree
+  int32_t span = (int32_t)(r_m / ky) + 1;
+  for (int i = 0; i < n; i++) {
+    int32_t dy = pts[i][0] - la;
+    if (dy > span || dy < -span) continue;
+    float y = dy * ky, x = (pts[i][1] - lo) * kx;
+    if (x * x + y * y <= r2) return true;
+  }
+  return false;
+}
+
+Verdict decide(const SchedConfig& c, const SchedState& s, bool fix_ok, double lat, double lon, uint32_t now_s,
+               const Covered* cov) {
   Verdict v{Decision::NoFix, 0, 0};
   if (!fix_ok) return v;
   if (in_privacy_zone(c, lat, lon)) { v.d = Decision::Privacy; return v; }
-  if (!s.pinged) { v.d = Decision::Ping; return v; }
+  auto due = [&]() { v.d = cov && cov->near(lat, lon, c.dist_m / 2.0) ? Decision::Covered : Decision::Ping; return v; };
+  if (!s.pinged) return due();
   uint32_t since = now_s - s.at_s;
   if (since < c.min_gap_s) { v.d = Decision::Cooldown; v.wait_s = c.min_gap_s - since; return v; }
+  uint32_t timed = s.skipped_s > s.at_s ? now_s - s.skipped_s : since;
   double moved = metres(s.lat, s.lon, lat, lon);
-  if (moved >= c.dist_m) { v.d = Decision::Ping; return v; }
-  if (c.every_s && since >= c.every_s && moved >= TIMED_MIN_MOVE_M) { v.d = Decision::Ping; return v; }
+  if (moved >= c.dist_m) return due();
+  if (c.every_s && timed >= c.every_s && moved >= TIMED_MIN_MOVE_M) return due();
   v.d = Decision::Move;
   v.left_m = (uint32_t)lround(c.dist_m - moved);
-  v.wait_s = c.every_s && since < c.every_s ? c.every_s - since : 0;
+  v.wait_s = c.every_s && timed < c.every_s ? c.every_s - timed : 0;
   return v;
 }
 
-void Odometer::feed(double la, double lo) {
+void Odometer::feed(double la, double lo, uint32_t now_ms) {
   if (!has) { has = true; lat = la; lon = lo; return; }
   double d = metres(lat, lon, la, lo);
   if (d < STEP_M) return;
-  if (d < 5000) total_m += d;   // a jump this big is a bad fix or a cold start, not a drive
+  if (d < 5000) { total_m += d; stepped = true; step_ms = now_ms; }   // a bigger jump is a bad fix or a cold start
   lat = la; lon = lo;
 }
 
