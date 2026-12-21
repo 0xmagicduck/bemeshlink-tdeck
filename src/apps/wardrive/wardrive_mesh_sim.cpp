@@ -1,7 +1,8 @@
 // Simulator stand-in: a drive heading north-east from the Grand-Place at 9 m/s, and three repeaters
 // (two of them in the simulator's contacts) that echo pings and answer discoveries a moment later.
 // BML_WD environment variable, comma-separated: "nofix" (no GPS), "quiet" (nobody answers),
-// "offline" (Wi-Fi off), "parked" (no movement), "keep" (keep the queue and trail of the last run).
+// "offline" (Wi-Fi off), "parked" (no movement), "back" (turns round after 100 s and drives back down the
+// same road), "keep" (keep the queue and trail of the last run).
 #include "wardrive_mesh.h"
 #include "wd_core.h"
 #include "core/mesh_api.h"
@@ -108,9 +109,11 @@ gps::Fix fix() {
   gps::Fix f = gps::fix();
   if (flag("nofix")) { f.valid = false; f.sats = 2; return f; }
   double t = flag("parked") ? 0 : sys::millis() / 1000.0;
+  f.speed_kmh = flag("parked") ? 0 : 32.4f;
+  if (flag("back") && t > 100) t = t < 200 ? 200 - t : 0;
   f.lat += t * 9 * 0.7071 / 111195.0;              // 9 m/s towards the north-east
   f.lon += t * 9 * 0.7071 / (111195.0 * 0.6312);   // cos(50.85 deg)
-  f.epoch = 1797600000u + (uint32_t)t;
+  f.epoch = 1797600000u + sys::millis() / 1000;
   return f;
 }
 

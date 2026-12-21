@@ -46,6 +46,47 @@ static void test_privacy() {
   assert(!in_privacy_zone(c, LAT, LON));
 }
 
+static double east(double m) { return LON + m / (111195.0 * cos(LAT * M_PI / 180)); }
+
+static void test_covered() {
+  Covered cov;
+  assert(cov.init(4));
+  assert(!cov.near(LAT, LON, 75));
+  cov.add(LAT, LON);
+  assert(cov.near(north(70), LON, 75) && !cov.near(north(80), LON, 75));
+  assert(cov.near(LAT, east(70), 75) && !cov.near(LAT, east(80), 75));   // longitude scaled by latitude
+  for (int i = 1; i <= 4; i++) cov.add(north(1000 * i), LON);            // ring of 4: the first is forgotten
+  assert(cov.n == 4 && !cov.near(LAT, LON, 75) && cov.near(north(4000), LON, 75));
+  cov.clear();
+  assert(!cov.near(north(4000), LON, 75));
+
+  // driving back down a road pinged every 150 m: every due ping lands within 75 m of an old one
+  SchedConfig c{150, 120, 30, 0, false, 0, 0};
+  assert(cov.init(64));
+  for (int i = 0; i <= 10; i++) cov.add(north(150.0 * i), LON);
+  SchedState s{true, north(1500), LON, 0};
+  for (int m = 1460; m > 0; m -= 37) {
+    Verdict v = decide(c, s, true, north(m), LON, 1000, &cov);
+    if (v.d == Decision::Ping) assert(!"pinged on a measured road");
+    if (v.d == Decision::Covered) s.lat = north(m);   // the session moves its anchor, as after a ping
+  }
+  // a new road 500 m east: pings go; manual-style decisions without cov are untouched
+  s = {true, LAT, east(500), 0};
+  assert(decide(c, s, true, north(200), east(500), 1000, &cov).d == Decision::Ping);
+  assert(decide(c, s, true, north(200), LON, 1000, &cov).d == Decision::Covered);
+  assert(decide(c, s, true, north(200), LON, 1000).d == Decision::Ping);
+  // first ping of a session resumed after a reboot, on a measured spot
+  s = {false, 0, 0, 0};
+  assert(decide(c, s, true, north(10), LON, 0, &cov).d == Decision::Covered);
+  // a timed ping is due too, and skipped the same way; the skip restarts the timed wait, not the cooldown
+  s = {true, north(300), LON, 0};
+  assert(decide(c, s, true, north(340), LON, 200, &cov).d == Decision::Covered);
+  s = {true, north(340), LON, 0, 200};
+  Verdict w = decide(c, s, true, north(380), LON, 210, &cov);
+  assert(w.d == Decision::Move && w.wait_s == 110 && w.left_m == 110);
+  assert(decide(c, s, true, north(380), LON, 320, &cov).d == Decision::Covered);
+}
+
 static void test_odometer() {
   Odometer o;
   o.feed(LAT, LON);
@@ -66,6 +107,7 @@ int main() {
   test_distance();
   test_decide();
   test_privacy();
+  test_covered();
   test_odometer();
   test_backoff();
   return 0;

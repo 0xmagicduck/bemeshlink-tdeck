@@ -86,15 +86,32 @@ struct SchedState {
   bool pinged;            // a ping was sent this session
   double lat, lon;        // where
   uint32_t at_s;          // session clock, seconds
+  uint32_t skipped_s;     // the last ping skipped as Covered (session clock): restarts the timed wait
 };
-enum class Decision : uint8_t { NoFix, Privacy, Cooldown, Move, Ping };
+// Covered: an automatic ping was due, but this session already pinged within dist_m / 2 of here.
+enum class Decision : uint8_t { NoFix, Privacy, Cooldown, Move, Ping, Covered };
 struct Verdict {
   Decision d;
   uint32_t wait_s;        // Cooldown: seconds left; Move with every_s: seconds until a timed ping
   uint32_t left_m;        // Move: metres left
 };
 constexpr uint16_t TIMED_MIN_MOVE_M = 30;   // a timed ping still needs this much movement (no pings while parked)
-Verdict decide(const SchedConfig& c, const SchedState& s, bool fix_ok, double lat, double lon, uint32_t now_s);
+
+// Where this session pinged: a ring of positions (1e-6 degrees), the oldest forgotten first. near() is a
+// linear scan in float, asked only when a ping is due (at most once per few dozen metres), so 2000
+// points cost well under a millisecond without double maths on the ESP32.
+struct Covered {
+  int32_t (*pts)[2] = nullptr;
+  int cap = 0, n = 0, head = 0;
+  ~Covered();
+  bool init(int capacity);   // heap (PSRAM on the device)
+  void clear() { n = head = 0; }
+  void add(double lat, double lon);
+  bool near(double lat, double lon, double r_m) const;
+};
+// cov: when given, an automatic ping due where cov is near (dist_m / 2) becomes Decision::Covered.
+Verdict decide(const SchedConfig& c, const SchedState& s, bool fix_ok, double lat, double lon, uint32_t now_s,
+               const Covered* cov = nullptr);
 bool in_privacy_zone(const SchedConfig& c, double lat, double lon);
 
 // ---- odometer: ignores GPS jitter by only counting steps of STEP_M or more ----
