@@ -91,24 +91,35 @@ the **old** key. Devices accept it, and from then on only the new key.
 
 ## Publishing a release
 
+Every release goes to beta first, is tried on a real device, then is promoted: stable gets the very bytes
+that were tested.
+
 ```sh
-echo 0.2.0 > VERSION && git commit -am "Release 0.2.0"
-cat > /tmp/notes.txt <<'EOF'
-Messages : les réactions et les réponses s'affichent comme dans l'app MeshCore.
-Corrections : le clavier ne répète plus certaines touches après la veille.
-EOF
-tools/release/release.py --notes /tmp/notes.txt                 # stable
-tools/release/release.py --channel beta --notes /tmp/notes.txt  # VERSION like 0.3.0-beta.1
-tools/release/release.py --dry-run                              # print the manifest, write nothing
+echo 0.6.0 > VERSION && git commit -am "Release 0.6.0"      # plain X.Y.Z: it can be promoted
+# /tmp/notes.txt: the version's paragraph of CHANGELOG.md, in French, at most 2000 bytes
+tools/release/release.py --channel beta --notes /tmp/notes.txt
+tools/release/release.py --promote                           # after the checks below
+tools/release/release.py --dry-run                           # print the manifest, write nothing
 ```
 
-`release.py` reads `VERSION`, runs `pio run`, refuses a dirty tree (`--allow-dirty`), a pre-release on
-stable, an image that does not contain the version string or does not fit an OTA slot, and a key that
-does not match the committed public key. It writes `dist/firmware/tdeck-plus/<channel>/` with the image
-first and the manifest last. Upload that tree to the server's firmware folder (see the operator notes in
-brumesh-insight `deploy/home/README.md`), image before manifest:
+`release.py` reads `VERSION`, refuses uncommitted **or untracked** files (PlatformIO compiles every source
+under `src/`, committed or not) and a version whose tag points elsewhere, runs `pio run`, then
+`tests/run.sh` and the tool's own tests, and only then signs. It also refuses a pre-release on stable, an
+image that does not contain the version string or does not fit an OTA slot, and a key that does not match
+the committed public key. It writes `dist/firmware/tdeck-plus/<channel>/` with the image first and the
+manifest last, and tags the commit `v<version>` (push it: `git push origin v<version>`). `--allow-dirty`
+skips the tree checks and creates no tag.
+
+`--promote` reads `dist/firmware/tdeck-plus/beta/` (checking its signature and hashes), writes the same
+image and factory image to `stable/` and signs the manifest again for that channel; nothing is built.
+Pass `--notes` to replace the notes. It refuses a pre-release such as `0.6.0-beta.1` (the version is
+inside the image, so publish `0.6.0` to beta first) and a version older than what stable offers.
+
+Upload the tree to the server's firmware folder (see the operator notes in brumesh-insight
+`deploy/home/README.md`), images before manifests:
 
 ```sh
+rsync -av --exclude manifest.json dist/firmware/ ops@<home>:~/.local/share/brumesh-home/firmware/
 rsync -av dist/firmware/ ops@<home>:~/.local/share/brumesh-home/firmware/
 ```
 
@@ -116,6 +127,26 @@ To withdraw a release, put the previous manifest back; devices that already inst
 downgrades), others stop seeing it.
 
 Tests of the tool: `python3 -m unittest discover -s tools/release` (needs the `openssl` CLI).
+
+## Release checklist
+
+1. CI is green on the commit to release.
+2. `CHANGELOG.md` has the version's paragraph, `docs/GUIDE.md` matches what changed, `VERSION` is bumped.
+3. The release key is backed up offline.
+4. Publish to beta, upload, and check that `curl https://bemeshlink.app/firmware/tdeck-plus/beta/manifest.json`
+   shows the version.
+5. On a real T-Deck running the previous stable, on the beta channel: install over the air, restart, wait
+   60 s for « BeMeshLink X.Y.Z est installé », then send and receive a message.
+6. On a second device or after a full erase: install from https://bemeshlink.app/flash.html (factory image).
+7. `--promote`, upload, check the stable manifest (version, `sha256` equal to beta's).
+8. `git push origin v<version>`.
+
+## Updating a dependency
+
+Every entry of `lib_deps` is exact, transitive libraries included, and MeshCore is a commit (a tag can be
+moved). To update one: change its version or SHA in `platformio.ini`, `rm -rf .pio`, then `pio run`,
+`tests/run.sh` and `sim/build.sh`; check `pio pkg list` for a new or floating transitive dependency and
+update `docs/THIRD-PARTY.md`. GitHub actions in `.github/workflows` are pinned by commit too.
 
 ## On the device
 
