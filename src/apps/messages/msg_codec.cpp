@@ -1,5 +1,6 @@
 // See msg_codec.h and FORMAT.md.
 #include "msg_codec.h"
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -496,6 +497,10 @@ void hashtag_name(const char* in, char* out, size_t cap) {
     if (c == ' ') { if (out[o - 1] != '-') out[o++] = '-'; }
     else out[o++] = (char)tolower(c);
   }
+  if (((unsigned char)*in & 0xC0) == 0x80) {   // cut inside a character: drop its first bytes too
+    while (o > 1 && ((unsigned char)out[o - 1] & 0xC0) == 0x80) o--;
+    o--;
+  }
   while (o > 1 && out[o - 1] == '-') o--;
   out[o] = 0;
 }
@@ -509,6 +514,93 @@ static int url_char(const char* p) {
   const char* q = p;
   uint32_t cp = utf8_next(q);
   return cp >= 0xC0 && cp <= 0x17F && cp != 0xD7 && cp != 0xF7 ? (int)(q - p) : 0;
+}
+
+static int hex_nibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  c |= 0x20;
+  return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+bool parse_mesh_link(const char* url, MeshLink& out) {
+  while (*url == ' ') url++;
+  out = MeshLink{};
+  out.type = 1;
+  if (!strncasecmp(url, "meshcore://channel/add?", 23)) { out.channel = true; url += 23; }
+  else if (!strncasecmp(url, "meshcore://contact/add?", 23)) url += 23;
+  else return false;
+  while (*url) {
+    size_t n = strcspn(url, "&");
+    const char* eq = (const char*)memchr(url, '=', n);
+    if (eq) {
+      size_t kl = eq - url, vl = n - kl - 1;
+      const char* v = eq + 1;
+      while (vl && (v[vl - 1] == ' ' || v[vl - 1] == '\n')) vl--;
+      auto is = [&](const char* k) { return strlen(k) == kl && !strncmp(url, k, kl); };
+      if (is("name")) {   // percent-decoded, '+' = space, cut on a character boundary
+        char raw[128];
+        size_t o = 0;
+        for (size_t i = 0; i < vl && o < sizeof raw - 1; i++) {
+          if (v[i] == '%' && i + 2 < vl && hex_nibble(v[i + 1]) >= 0 && hex_nibble(v[i + 2]) >= 0) {
+            raw[o++] = (char)(hex_nibble(v[i + 1]) << 4 | hex_nibble(v[i + 2]));
+            i += 2;
+          } else raw[o++] = v[i] == '+' ? ' ' : v[i];
+        }
+        raw[o] = 0;
+        size_t fit = utf8_fit(raw, sizeof out.name - 1);
+        memcpy(out.name, raw, fit);
+        out.name[fit] = 0;
+      } else if (is("type")) {
+        out.type = vl == 1 && v[0] >= '1' && v[0] <= '4' ? (uint8_t)(v[0] - '0') : 0;
+      } else if (is("secret") || is("public_key")) {
+        if (vl != 32 && vl != 64) return false;
+        for (size_t i = 0; i < vl; i += 2) {
+          int a = hex_nibble(v[i]), b = hex_nibble(v[i + 1]);
+          if (a < 0 || b < 0) return false;
+          out.key[i / 2] = (uint8_t)(a << 4 | b);
+        }
+        out.key_len = (int)vl / 2;
+      }
+    }
+    url += n;
+    if (*url) url++;
+  }
+  bool key_ok = out.channel ? out.key_len != 0 : out.key_len == 32;
+  return out.name[0] && key_ok && out.type;
+}
+
+// "50.84660" at p: sign, 1-3 digits, a dot, at least 3 decimals. Advances p.
+static bool coord(const char*& p, double& out) {
+  const char* s = p;
+  if (*s == '-') s++;
+  int ip = 0;
+  while (isdigit((unsigned char)*s)) { s++; ip++; }
+  if (ip < 1 || ip > 3 || *s != '.') return false;
+  s++;
+  int fp = 0;
+  while (isdigit((unsigned char)*s)) { s++; fp++; }
+  if (fp < 3) return false;
+  out = atof(p);
+  p = s;
+  return true;
+}
+
+bool find_coords(const char* text, double& lat, double& lon) {
+  for (const char* s = text; *s; s++) {
+    if (s != text && (isdigit((unsigned char)s[-1]) || s[-1] == '.' || s[-1] == '-')) continue;
+    const char* p = s;
+    double a, b;
+    if (!coord(p, a)) continue;
+    bool sep = false;
+    while (*p == ' ' || *p == ',' || *p == ';') { sep = true; p++; }
+    if (!sep || !coord(p, b)) continue;
+    if (*p == '.' && isdigit((unsigned char)p[1])) continue;
+    if (a < -90 || a > 90 || b < -180 || b > 180 || (a == 0 && b == 0)) continue;
+    lat = a;
+    lon = b;
+    return true;
+  }
+  return false;
 }
 
 int find_links(const char* text, Link* out, int max) {

@@ -1,0 +1,63 @@
+name: CI
+on:
+  push:
+    branches: [integrate, main]   # integrate is the default branch today
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Actions are pinned by commit: a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: |
+            ~/.platformio
+            .pio/libdeps
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO and ImageMagick
+        run: |
+          pip install platformio==6.2.0
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          # The simulator calls `magick`; ImageMagick 6 only ships `convert`.
+          if ! command -v magick; then
+            printf '#!/bin/sh\nexec convert "$@"\n' | sudo tee /usr/local/bin/magick > /dev/null
+            sudo chmod +x /usr/local/bin/magick
+          fi
+      # First: a host test compiles MeshCore's Ed25519 and the simulator needs LVGL.
+      - name: Fetch the pinned libraries
+        run: pio pkg install
+      - name: Host tests
+        run: bash tests/run.sh
+      - name: Release tool tests
+        run: python3 -m unittest discover -s tools/release
+      - name: Build the firmware
+        run: pio run -e tdeck_plus
+      - name: Flash size budget
+        # An OTA slot holds 0x640000 bytes (partitions.csv); keep 768 KB of margin.
+        run: |
+          size=$(stat -c %s .pio/build/tdeck_plus/firmware.bin)
+          echo "firmware.bin: $size bytes, budget $((0x580000))" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$size" -le $((0x580000))
+      - name: Simulator screenshots
+        run: |
+          bash sim/build.sh
+          sim/build/bml-sim
+          for s in src/apps/*/*scenes.sh; do bash "$s"; done
+          test -s sim/out/home.png
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f   # v6.0.0
+        with:
+          name: screenshots
+          path: sim/out/*.png
+          if-no-files-found: error

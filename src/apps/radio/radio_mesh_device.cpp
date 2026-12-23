@@ -12,5 +12,6 @@ int gps_sats_in_view() { return sensors.isGPSDetected() ? (int)location.satellit
 bool request_status(const uint8_t key[32], mesh_api::StatusFn fn, void* ctx) {
   return mesh_api::request_status(key, fn, ctx);   // replies arrive on a later loop pass
 }
+bool send_discovery(const uint8_t* req, int len) { return mesh_api::send_control(req, len); }
 void demo_tick() {}
 }  // namespace radio

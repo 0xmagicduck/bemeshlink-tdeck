@@ -25,6 +25,8 @@ struct Overview {
   uint32_t fetched;      // mesh epoch of the last good fetch, 0 = never
   uint8_t level;
   int16_t up, in_service, down, observers;
+  int16_t followed_up, followed;           // the counts bemeshlink.app shows (-1: an older server)
+  uint32_t score_fetched;                  // mesh epoch of the /score the score_* fields come from
   float score, score_24h;                  // national, now and about 24 h ago (NAN if unknown)
   float spark[SPARK]; uint8_t nspark;      // national score, oldest first
   char area[8];                            // area code the area_* fields belong to ("" = none)
@@ -95,10 +97,82 @@ bool parse_summary(const char* body, size_t n, Overview& o);
 bool parse_score(const char* body, size_t n, const char* area, Overview& o);
 bool parse_traffic(const char* body, size_t n, Overview& o);
 long parse_total(const char* body, size_t n);   // data.total of a paged section, -1 on error
-// Merges a page into the nearest list around (lat, lon). Returns next_offset, -1 when done, -2 on error.
-long parse_nodes_page(const char* body, size_t n, float lat, float lon, Nearby& out);
+// Every repeater of the region by the first 4 bytes of its key: names for hop prefixes, Merle's
+// [[refs]], neighbours and bottlenecks, which the server gives as keys only.
+constexpr int DIR_MAX = 1024;
+struct DirEntry { uint32_t id; char name[33]; char area[8]; };
+struct Directory { uint16_t n; DirEntry e[DIR_MAX]; };
+uint32_t key_id(const char* hex);   // first 8 hex digits, 0 if there are fewer
+const DirEntry* dir_find(const Directory& d, uint32_t id);
+// Merges a page into the nearest list around (lat, lon) and into dir (may be null). Returns next_offset,
+// -1 when done, -2 on error.
+long parse_nodes_page(const char* body, size_t n, float lat, float lon, Nearby& out, Directory* dir = nullptr);
 bool parse_heard(const char* body, size_t n, Heard& h);
 bool parse_reach(const char* body, size_t n, Reach& r);
+
+// ---- one repeater: /nodes/{pk} and /history/{pk} ----
+constexpr int NEIGH_MAX = 8, HOURS = 168;
+struct Neighbour { uint32_t id; float km, snr_in; };
+struct Card {
+  char pk[65], name[33], area[8];
+  uint8_t status, nneigh;
+  float lat, lon;            // NAN unknown
+  float relays_24h, up7, up30, last_advert_h, range50_km, duty_24h;
+  char clock[8];             // server category: ok, drift, wrong, reset, unset ("" = not measured)
+  float clock_offset_s;
+  char hours[HOURS + 1];     // one letter per hour, oldest first: U Q L D I R or . ("" = no history)
+  Neighbour neigh[NEIGH_MAX];   // strongest first
+};
+bool parse_node(const char* body, size_t n, Card& c);
+bool parse_history(const char* body, size_t n, Card& c);
+const char* clock_fr(const char* category);
+
+// ---- watched repeaters ----
+constexpr int WATCH_MAX = 8;
+struct Watched { char pk[65]; char name[33]; uint8_t status, confirmed; uint32_t checked; };
+struct Watch { uint8_t n; Watched w[WATCH_MAX]; };
+int watch_find(const Watch& w, const char* pk);   // index, -1 when not watched
+// Takes a new status. -1: went down, +1: came back, 0: nothing to say. Only up and (likely) down count:
+// "uncertain" or "silent" keeps the last answer, so a flickering repeater does not ring twice.
+int watch_update(Watched& w, uint8_t status);
+inline bool is_down(uint8_t st) { return st == ST_DOWN || st == ST_LIKELY_DOWN; }
+
+// ---- my province: /incidents?open=true&area= and /bottlenecks ----
+constexpr int INC_MAX = 8, NECK_MAX = 5;
+struct Incident { char pk[65], name[33]; uint8_t status; uint16_t n_cut; uint32_t start; };
+struct Neck { uint32_t id; float value; };   // busy: duty over 24 h (0-1); single: repeaters it holds
+struct Province {
+  char area[8];
+  uint8_t ninc, nbusy, nsingle;
+  uint16_t total;           // open outages, listed or not
+  float load;               // channel load 0-1, NAN unknown
+  Incident inc[INC_MAX];
+  Neck busy[NECK_MAX], single[NECK_MAX];
+};
+bool parse_incidents(const char* body, size_t n, Province& p);
+// Keeps the bottlenecks of p.area (dir gives the area of each key).
+bool parse_bottlenecks(const char* body, size_t n, const Directory& dir, Province& p);
+
+// ---- /bemesh: the community settings a repeater's own packets show ----
+enum Check : uint8_t { CHECK_UNKNOWN, CHECK_OK, CHECK_WARN };
+constexpr int BEMESH_RULES = 8;
+struct Bemesh { bool found; uint8_t state[BEMESH_RULES]; float value[BEMESH_RULES]; };
+// False when the body is not the section; found = false when this key is not in it.
+bool parse_bemesh(const char* body, size_t n, const char* pk, Bemesh& b);
+const char* bemesh_label(int rule);
+const char* bemesh_fix(int rule);   // the repeater command that fixes a warning, nullptr if none
+
+// ---- /prefixes/suggest ----
+struct Prefix { char prefix[5]; char tier[8]; float km; };
+struct Prefixes { uint8_t n1, n2; Prefix one[6], two[4]; };
+bool parse_prefixes(const char* body, size_t n, Prefixes& p);
+const char* tier_fr(const char* tier);
+
+// The score moves every 30 min and weighs 130 KB: fetch it only when ours is older than max_age_s.
+bool score_due(const Overview& o, const char* area, uint32_t now, uint32_t max_age_s);
+
+// Cuts s to at most max bytes, on a UTF-8 character boundary.
+void cut_utf8(char* s, size_t max);
 
 // ---- alerts ----
 int critical_unacked(const Overview& o);

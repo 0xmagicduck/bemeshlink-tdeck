@@ -12,6 +12,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <ed_25519.h>
+#include <driver/gpio.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include "net.h"
@@ -48,42 +49,42 @@ bool verify(const void* msg, size_t len, const uint8_t sig[64]) {
   return ed25519_verify(sig, (const unsigned char*)msg, len, OTA_PUBKEY) == 1;
 }
 
-// Where HTTPClient::writeToStream() puts the body (it also undoes chunked transfer encoding): hashes
-// every byte and writes it to the update slot. Returning short stops the transfer.
-class Sink : public Stream {
- public:
-  SHA256 sha;
-  Error error = Error::None;
-  size_t write(const uint8_t* b, size_t n) override {
-    if (g_cancel) { error = Error::Cancelled; return 0; }
-    if (g_done + n > g_job.size) { error = Error::Http; return 0; }   // longer than the signed size
-    sha.update(b, n);
-    if (Update.write((uint8_t*)b, n) != n) { error = Error::Flash; return 0; }
-    g_done += n;
-    return n;
-  }
-  size_t write(uint8_t c) override { return write(&c, 1); }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  void flush() override {}
-};
-
-// Receives the image into the update slot; returns None once every byte is written and hashed.
+// Receives the image into the update slot; returns None once every byte is written and hashed. The body
+// is read here rather than by HTTPClient::writeToStream(), which waits forever on a silent connection and
+// cannot be cancelled.
 static Error receive(HTTPClient& http, uint8_t digest[32]) {
   int code = http.GET();
   g_http = code;
   if (code <= 0) return Error::Network;
   if (code != 200) return Error::Http;
-  int len = http.getSize();   // -1 when chunked
-  if (len >= 0 && (uint32_t)len != g_job.size) return Error::Http;   // not the file the manifest describes
+  // The server serves static files, so a length is always there; not the signed one = not the file.
+  if (http.getSize() < 0 || (uint32_t)http.getSize() != g_job.size) return Error::Http;
   if (!Update.begin(g_job.size, U_FLASH)) return Update.getError() == UPDATE_ERROR_SIZE ? Error::TooBig : Error::Flash;
-  Sink sink;
-  int got = http.writeToStream(&sink);
-  if (sink.error != Error::None) return sink.error;
-  if (got < 0 || g_done != g_job.size) return Error::Network;
-  sink.sha.finalize(digest, 32);
-  return Error::None;
+  constexpr size_t CHUNK = 4096;
+  uint8_t* buf = (uint8_t*)malloc(CHUNK);
+  if (!buf) return Error::Flash;
+  WiFiClient* in = http.getStreamPtr();   // null when the connection already dropped
+  if (!in) { free(buf); return Error::Network; }
+  SHA256 sha;
+  Error e = Error::None;
+  for (uint32_t last = millis(); g_done < g_job.size && e == Error::None;) {
+    if (g_cancel) { e = Error::Cancelled; break; }
+    int n = in->available();
+    if (n > 0) n = in->read(buf, min((size_t)(g_job.size - g_done), CHUNK));
+    if (n > 0) {
+      sha.update(buf, n);
+      if (Update.write(buf, n) != (size_t)n) e = Error::Flash;
+      g_done += n;
+      last = millis();
+    } else if (!http.connected() || millis() - last > STALL_MS) {
+      e = Error::Network;
+    } else {
+      delay(5);
+    }
+  }
+  free(buf);
+  if (e == Error::None) sha.finalize(digest, 32);
+  return e;
 }
 
 static Error run() {
@@ -208,6 +209,10 @@ extern "C" void initVariant() {
       const esp_partition_t* prev = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, s.previous);
       if (prev && esp_ota_set_boot_partition(prev) == ESP_OK) {
         settings::set_int(K_RES, (int)Outcome::RolledBack);
+        // Woken from power off, the peripheral rail is still held low and setup() has not released it;
+        // an older image never does, and would run with a dead screen and radio.
+        gpio_deep_sleep_hold_dis();
+        gpio_hold_dis((gpio_num_t)PIN_PERF_POWERON);
         esp_restart();
       }
       break;   // the previous image is gone or invalid: this one is all there is

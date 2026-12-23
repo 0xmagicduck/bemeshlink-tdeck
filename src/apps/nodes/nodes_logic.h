@@ -63,6 +63,18 @@ struct RemoteStatus {
 // data = reply after the 4-byte tag. False when shorter than the common 48-byte part.
 bool parse_status(const uint8_t* data, int len, RemoteStatus& out);
 
+// ---- telemetry (CayenneLPP, as MeshCore answers REQ_TYPE_GET_TELEMETRY_DATA) ----
+struct Reading {
+  uint8_t channel, type;
+  float v[3];               // GPS: latitude, longitude, altitude (m); else v[0]
+};
+constexpr uint8_t LPP_GPS_TYPE = 136;
+// data = reply after the 4-byte tag (zero padded). Stops at the padding, a truncated value or an
+// unknown type; returns how many readings were decoded.
+int parse_lpp(const uint8_t* data, int len, Reading* out, int cap);
+// French label ("Batterie", "Température"…) and formatted value ("4,02 V") of a reading.
+void format_reading(const Reading& r, char* label, size_t ln, char* value, size_t vn);
+
 // ---- trace (PAYLOAD_TYPE_TRACE) ----
 constexpr int TRACE_MAX = 64;
 // Trace hash size code for a contact path: hash bytes 1 -> 0, 2 or 3 -> 1 (2 bytes).

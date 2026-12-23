@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 
 namespace setlogic {
@@ -192,7 +193,7 @@ const char* file_label(const char* path) {
   static const struct { const char* prefix; const char* label; } known[] = {
     {"/contacts", "Contacts"}, {"/channels", "Canaux"}, {"/prefs.json", "Préférences du nœud"},
     {"/new_prefs", "Préférences du nœud"}, {"/identity/", "Identité du nœud"}, {"/adv_blobs", "Annonces reçues"},
-    {"/bl/", "Annonces reçues"},
+    {"/bl/", "Annonces reçues"}, {"/msgs/ch", "Messages de canal"}, {"/msgs/dm", "Messages privés"},
   };
   for (auto& k : known)
     if (!strncmp(path, k.prefix, strlen(k.prefix))) return k.label;
@@ -254,4 +255,9 @@ bool region_normalize(const char* in, char* out, size_t n) {
   return true;
 }
 
+bool is_default_name(const char* name, const uint8_t key[32]) {
+  char want[9];
+  hex(want, key, 4);
+  return strlen(name) == 8 && strcasecmp(name, want) == 0;
+}
 }  // namespace setlogic

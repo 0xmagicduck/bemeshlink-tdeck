@@ -225,7 +225,7 @@ std::string fmt_size(uint32_t bytes) {
 
 std::string fmt_ago(uint32_t s) {
   char buf[32];
-  if (s < 60) return "à l'instant";
+  if (s < 60) return "à l’instant";
   if (s < 3600) snprintf(buf, sizeof buf, "il y a %lu min", (unsigned long)(s / 60));
   else if (s < 86400) snprintf(buf, sizeof buf, "il y a %lu h", (unsigned long)(s / 3600));
   else snprintf(buf, sizeof buf, "il y a %lu j", (unsigned long)(s / 86400));

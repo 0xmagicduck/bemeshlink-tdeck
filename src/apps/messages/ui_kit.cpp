@@ -8,39 +8,14 @@
 
 namespace msgapp {
 
-static void focus_style(lv_obj_t* o) {
-  lv_obj_set_style_outline_width(o, 2, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_color(o, ui::color::accent, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_pad(o, 1, LV_STATE_FOCUS_KEY);
+void yellow_key(lv_obj_t* b) {
+  lv_obj_set_style_bg_color(b, ui::color::accent, LV_STATE_FOCUSED);
+  lv_obj_set_style_text_color(b, ui::color::on_accent, LV_STATE_FOCUSED);
+  lv_obj_set_style_outline_width(b, 0, LV_STATE_FOCUS_KEY);
 }
 
-lv_obj_t* icon_button(lv_obj_t* parent, const char* symbol, lv_event_cb_t cb, void* user) {
-  lv_obj_t* b = lv_button_create(parent);
-  lv_obj_remove_style_all(b);
-  lv_obj_set_size(b, 28, 28);
-  lv_obj_set_style_radius(b, 8, 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(b, ui::color::surface, 0);
-  lv_obj_set_style_bg_color(b, ui::color::surface2, LV_STATE_FOCUSED);
-  lv_obj_set_style_bg_color(b, ui::color::surface2, LV_STATE_PRESSED);
-  focus_style(b);
-  lv_obj_t* l = lv_label_create(b);
-  lv_label_set_text(l, symbol);
-  lv_obj_set_style_text_color(l, ui::color::text_dim, 0);
-  lv_obj_set_style_text_color(l, ui::color::text, LV_STATE_FOCUSED);
-  lv_obj_center(l);
-  if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-  lv_group_add_obj(ui::group(), b);
-  return b;
-}
-
-// Sender colours: LVGL's material palette (lightened for the dark theme), never yellow, which is
-// reserved for the brand accent and our own bubbles.
-lv_color_t sender_color(const char* name) {
-  static const lv_palette_t P[] = {LV_PALETTE_LIGHT_BLUE, LV_PALETTE_PINK, LV_PALETTE_LIGHT_GREEN, LV_PALETTE_ORANGE,
-                                   LV_PALETTE_PURPLE, LV_PALETTE_CYAN, LV_PALETTE_RED, LV_PALETTE_TEAL};
-  return lv_palette_lighten(P[msg::color_index(name, 8)], 2);
-}
+// A person has the same colour as their avatar everywhere else.
+lv_color_t sender_color(const char* name) { return ui::avatar_color(name); }
 
 lv_obj_t* avatar(lv_obj_t* parent, const char* name, bool channel, int size) {
   lv_obj_t* a = lv_obj_create(parent);
@@ -91,6 +66,14 @@ lv_obj_t* pill(lv_obj_t* parent, const char* text, bool strong) {
   lv_obj_set_style_pad_ver(p, 1, 0);
   lv_obj_set_style_min_width(p, 18, 0);
   lv_obj_set_style_text_align(p, LV_TEXT_ALIGN_CENTER, 0);
+  if (strong) {   // yellow on a yellow row would vanish: inverted while the row is focused
+    lv_obj_set_style_bg_color(p, ui::color::on_accent, LV_STATE_USER_1);
+    lv_obj_set_style_text_color(p, ui::color::accent, LV_STATE_USER_1);
+  } else {
+    ui::paint_label(p, LV_OPA_COVER);
+    lv_obj_set_style_bg_opa(p, LV_OPA_20, LV_STATE_USER_1);
+    lv_obj_set_style_bg_color(p, ui::color::on_accent, LV_STATE_USER_1);
+  }
   return p;
 }
 

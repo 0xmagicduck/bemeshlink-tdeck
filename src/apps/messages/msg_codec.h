@@ -105,6 +105,20 @@ void link_short(const char* text, const Link& l, char* out, size_t cap, int max_
 // Side in modules of the QR code lv_qrcode draws for len bytes (ECC M, byte mode); 0 above MAX_URL.
 int qr_modules(int len);
 
+// ---- meshcore:// links received or pasted (docs.meshcore.io/qr_codes) ----
+struct MeshLink {
+  bool channel;          // channel/add, else contact/add
+  char name[32];
+  uint8_t key[32];       // contact public key, or channel secret
+  int key_len;           // 32 (contact), 16 or 32 (channel)
+  uint8_t type;          // contact: 1 chat, 2 repeater, 3 room, 4 sensor
+};
+// url = one link (as link_url returns it), surrounding spaces allowed. False = not a usable link.
+bool parse_mesh_link(const char* url, MeshLink& out);
+// First "lat,lon" pair of decimal degrees in text (at least 3 decimals each, so prices and versions
+// don't count). False when none.
+bool find_coords(const char* text, double& lat, double& lon);
+
 // ---- DM delivery ----
 // What to do when attempt `attempt` (0-based) timed out. MeshCore apps retry on the known
 // direct path, then reset the path and flood; we stop after 3 attempts.

@@ -37,6 +37,9 @@ tools/              version stamping, device console client
   task watchdog for the length of a request; run such jobs on it (`net::run`), not on a new task.
 - Never project coordinates in a draw callback: double trigonometry is software on the ESP32-S3.
   The map caches integer world coordinates (`apps/map/map.cpp`, projection cache).
+- Pending writes: register them with `power::at_off` (from the app's `boot()`), so a reboot or power
+  off does not lose them. The loop task is on a 30 s watchdog: split long work, or suspend it around a
+  flash erase (`disableLoopWDT`).
 - Sound: `core/sound.h` (melodies as note tables, synthesiser, night mode); the speaker is I2S
   (`core/sound_device.cpp`).
 
@@ -49,6 +52,7 @@ sim/build.sh && sim/build/bml-sim "open:messages;key:next;shot:msgs"   # screens
 tests/run.sh                     # host unit tests
 python3 tools/tdeck.py shot out.png   # screenshot from the real device over USB
 python3 tools/tdeck.py cmd power      # battery, gauge, CPU MHz, last reset reason (6 = task watchdog)
+python3 tools/tdeck.py cmd diag       # reset reason, heap/PSRAM low water, last crash backtrace
 python3 tools/tdeck.py cmd perf       # where the main loop spent its time since the last call, free heap
 python3 tools/tdeck.py cmd "sound 1"  # play ringtone 1-8 (0 = the boot jingle)
 ```

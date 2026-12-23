@@ -1,5 +1,7 @@
 // Design tokens, shared styles and widgets ("Chirp": zinc, black, Belgian yellow). See docs/DESIGN.md.
 #include "internal.h"
+#include "palette.h"
+#include "core/settings.h"
 #include "src/themes/lv_theme_private.h"   // lv_theme_t layout, to derive our theme from the default
 #include "src/misc/lv_area_private.h"      // lv_area_intersect
 #include <initializer_list>
@@ -19,19 +21,10 @@ LV_FONT_DECLARE(bml_emoji_20)
 
 namespace ui {
 namespace color {
-const lv_color_t bg = lv_color_hex(0x000000);         // true black: the panel's best contrast
-const lv_color_t surface = lv_color_hex(0x18181B);    // zinc-900
-const lv_color_t surface2 = lv_color_hex(0x27272A);   // zinc-800
-const lv_color_t line = lv_color_hex(0x3F3F46);       // zinc-700
-const lv_color_t text = lv_color_hex(0xFAFAFA);       // zinc-50
-const lv_color_t text_dim = lv_color_hex(0xA1A1AA);   // zinc-400
-const lv_color_t text_faint = lv_color_hex(0x71717A); // zinc-500
-const lv_color_t accent = lv_color_hex(0xFDDA24);     // Belgian yellow
-const lv_color_t on_accent = lv_color_hex(0x000000);
-const lv_color_t ok = lv_color_hex(0x4ADE80);
-const lv_color_t warn = lv_color_hex(0xFB923C);       // orange, so it never reads as the accent
-const lv_color_t danger = lv_color_hex(0xEF3340);     // Belgian red
-const lv_color_t info = lv_color_hex(0x7DD3FC);
+// Filled from the chosen canvas and accent by load_tokens().
+lv_color_t bg, surface, surface2, line, text, text_dim, text_faint;
+lv_color_t accent, on_accent, ok, warn, danger, info;
+const lv_color_t paper = lv_color_hex(0xFAFAFA);
 }  // namespace color
 
 const lv_font_t* font_small = &bml_archivo_12;
@@ -43,6 +36,33 @@ const lv_font_t* font_small_strong = &bml_archivo_12b;
 const lv_font_t* font_body_strong = &bml_archivo_14b;
 const lv_font_t* font_hero = &bml_archivo_56;
 const lv_font_t* font_emoji = &bml_emoji_20;
+
+// ---------------- theme ----------------
+static int g_accent, g_canvas, g_generation;
+static bool g_force_dark;
+
+static const palette::Canvas& shown_canvas() {
+  const palette::Canvas& c = palette::CANVASES[g_canvas];
+  return g_force_dark && c.light ? palette::CANVASES[0] : c;
+}
+
+static void load_tokens() {
+  const palette::Canvas& c = shown_canvas();
+  uint32_t a = c.light ? palette::ACCENTS[g_accent].light : palette::ACCENTS[g_accent].dark;
+  color::bg = lv_color_hex(c.bg);
+  color::surface = lv_color_hex(c.surface);
+  color::surface2 = lv_color_hex(c.surface2);
+  color::line = lv_color_hex(c.line);
+  color::text = lv_color_hex(c.text);
+  color::text_dim = lv_color_hex(c.text_dim);
+  color::text_faint = lv_color_hex(c.text_faint);
+  color::accent = lv_color_hex(a);
+  color::on_accent = lv_color_hex(palette::on_color(a));
+  color::ok = lv_color_hex(c.ok);
+  color::warn = lv_color_hex(c.warn);
+  color::danger = lv_color_hex(c.danger);
+  color::info = lv_color_hex(c.info);
+}
 
 // ---------------- shared styles ----------------
 static lv_style_t st_row, st_row_focus, st_row_press;
@@ -56,7 +76,7 @@ static bool g_styles_ready;
 static void init_styles() {
   if (g_styles_ready) return;
   g_styles_ready = true;
-  lv_style_init(&st_row);
+  lv_style_reset(&st_row);
   lv_style_set_min_height(&st_row, ROW_H);
   lv_style_set_pad_hor(&st_row, SP2);
   lv_style_set_pad_ver(&st_row, 5);
@@ -66,15 +86,15 @@ static void init_styles() {
   lv_style_set_bg_opa(&st_row, LV_OPA_TRANSP);
   lv_style_set_text_color(&st_row, color::text);
   lv_style_set_text_font(&st_row, font_body);
-  lv_style_init(&st_row_focus);
+  lv_style_reset(&st_row_focus);
   lv_style_set_bg_color(&st_row_focus, color::accent);
   lv_style_set_bg_opa(&st_row_focus, LV_OPA_COVER);
   lv_style_set_text_color(&st_row_focus, color::on_accent);
-  lv_style_init(&st_row_press);
+  lv_style_reset(&st_row_press);
   lv_style_set_bg_color(&st_row_press, color::surface2);
   lv_style_set_bg_opa(&st_row_press, LV_OPA_COVER);
 
-  lv_style_init(&st_btn);
+  lv_style_reset(&st_btn);
   lv_style_set_height(&st_btn, 32);
   lv_style_set_min_width(&st_btn, 32);
   lv_style_set_pad_hor(&st_btn, 14);
@@ -83,22 +103,22 @@ static void init_styles() {
   lv_style_set_bg_color(&st_btn, color::surface2);
   lv_style_set_text_color(&st_btn, color::text);
   lv_style_set_text_font(&st_btn, font_body_strong);
-  lv_style_init(&st_btn_primary);
+  lv_style_reset(&st_btn_primary);
   lv_style_set_bg_color(&st_btn_primary, color::text);
   lv_style_set_text_color(&st_btn_primary, color::bg);
-  lv_style_init(&st_btn_focus);
+  lv_style_reset(&st_btn_focus);
   lv_style_set_bg_color(&st_btn_focus, color::accent);
   lv_style_set_text_color(&st_btn_focus, color::on_accent);
-  lv_style_init(&st_btn_press);
+  lv_style_reset(&st_btn_press);
   lv_style_set_bg_color(&st_btn_press, color::line);
 
-  lv_style_init(&st_paint);
+  lv_style_reset(&st_paint);
   lv_style_set_text_color(&st_paint, color::on_accent);
-  lv_style_init(&st_paint_dim);
+  lv_style_reset(&st_paint_dim);
   lv_style_set_text_color(&st_paint_dim, color::on_accent);
   lv_style_set_text_opa(&st_paint_dim, 166);
 
-  lv_style_init(&st_scrollbar);
+  lv_style_reset(&st_scrollbar);
   lv_style_set_width(&st_scrollbar, 3);
   lv_style_set_radius(&st_scrollbar, 2);
   lv_style_set_bg_color(&st_scrollbar, color::line);
@@ -106,7 +126,7 @@ static void init_styles() {
   lv_style_set_pad_right(&st_scrollbar, 1);
   lv_style_set_pad_ver(&st_scrollbar, SP1);
 
-  lv_style_init(&st_badge);
+  lv_style_reset(&st_badge);
   lv_style_set_bg_color(&st_badge, color::accent);
   lv_style_set_bg_opa(&st_badge, LV_OPA_COVER);
   lv_style_set_text_color(&st_badge, color::on_accent);
@@ -116,7 +136,7 @@ static void init_styles() {
   lv_style_set_pad_hor(&st_badge, 5);
   lv_style_set_pad_ver(&st_badge, 1);
   lv_style_set_text_align(&st_badge, LV_TEXT_ALIGN_CENTER);
-  lv_style_init(&st_badge_paint);
+  lv_style_reset(&st_badge_paint);
   lv_style_set_bg_color(&st_badge_paint, color::on_accent);
   lv_style_set_text_color(&st_badge_paint, color::accent);
 }
@@ -169,15 +189,56 @@ static void theme_apply_cb(lv_theme_t*, lv_obj_t* o) {
   }
 }
 
+static void apply_theme(lv_display_t* disp);
+
 void theme_init(lv_display_t* disp) {
+  g_accent = settings::get_int("accent", 0);
+  g_canvas = settings::get_int("canvas", 0);
+  if (g_accent < 0 || g_accent >= palette::ACCENT_COUNT) g_accent = 0;
+  if (g_canvas < 0 || g_canvas >= palette::CANVAS_COUNT) g_canvas = 0;
+  apply_theme(disp);
+}
+
+static void reapply() {
+  g_generation++;
+  apply_theme(lv_display_get_default());
+  theme_changed();
+  lv_obj_report_style_change(nullptr);
+}
+
+namespace theme {
+int accent() { return g_accent; }
+int canvas() { return g_canvas; }
+int generation() { return g_generation; }
+void set(int a, int c) {
+  if (a < 0 || a >= palette::ACCENT_COUNT || c < 0 || c >= palette::CANVAS_COUNT) return;
+  if (a == g_accent && c == g_canvas) return;
+  g_accent = a;
+  g_canvas = c;
+  settings::set_int("accent", a);
+  settings::set_int("canvas", c);
+  reapply();
+}
+void force_dark(bool on) {
+  if (on == g_force_dark) return;
+  bool changes = palette::CANVASES[g_canvas].light;
+  g_force_dark = on;
+  if (changes) reapply();
+}
+}  // namespace theme
+
+// Shared styles are reset and refilled in place: the objects that use them keep their pointers.
+static void apply_theme(lv_display_t* disp) {
+  load_tokens();
+  g_styles_ready = false;
   init_styles();
-  lv_style_init(&th_obj);
+  lv_style_reset(&th_obj);
   lv_style_set_bg_color(&th_obj, color::surface);
   lv_style_set_border_width(&th_obj, 0);
   lv_style_set_radius(&th_obj, 8);
   lv_style_set_pad_all(&th_obj, SP3);
   lv_style_set_text_color(&th_obj, color::text);
-  lv_style_init(&th_ta);
+  lv_style_reset(&th_ta);
   lv_style_set_bg_color(&th_ta, color::surface);
   lv_style_set_bg_opa(&th_ta, LV_OPA_COVER);
   lv_style_set_border_color(&th_ta, color::line);
@@ -187,60 +248,60 @@ void theme_init(lv_display_t* disp) {
   lv_style_set_pad_ver(&th_ta, 7);
   lv_style_set_text_color(&th_ta, color::text);
   lv_style_set_text_font(&th_ta, font_body);
-  lv_style_init(&th_no_outline);
+  lv_style_reset(&th_no_outline);
   lv_style_set_outline_width(&th_no_outline, 0);
-  lv_style_init(&th_ta_focus);
+  lv_style_reset(&th_ta_focus);
   lv_style_set_border_color(&th_ta_focus, color::accent);
   lv_style_set_border_width(&th_ta_focus, 2);
   lv_style_set_outline_width(&th_ta_focus, 0);
-  lv_style_init(&th_cursor);
+  lv_style_reset(&th_cursor);
   lv_style_set_border_color(&th_cursor, color::accent);
   lv_style_set_border_width(&th_cursor, 2);
   lv_style_set_border_side(&th_cursor, LV_BORDER_SIDE_LEFT);
   lv_style_set_bg_opa(&th_cursor, LV_OPA_TRANSP);
-  lv_style_init(&th_track);
+  lv_style_reset(&th_track);
   lv_style_set_bg_color(&th_track, color::surface2);
   lv_style_set_bg_opa(&th_track, LV_OPA_COVER);
   lv_style_set_radius(&th_track, LV_RADIUS_CIRCLE);
   lv_style_set_border_width(&th_track, 0);
   lv_style_set_outline_width(&th_track, 0);
-  lv_style_init(&th_indic);
+  lv_style_reset(&th_indic);
   lv_style_set_bg_color(&th_indic, color::accent);
   lv_style_set_bg_opa(&th_indic, LV_OPA_COVER);
   lv_style_set_radius(&th_indic, LV_RADIUS_CIRCLE);
-  lv_style_init(&th_knob);
+  lv_style_reset(&th_knob);
   lv_style_set_bg_color(&th_knob, color::text);
   lv_style_set_bg_opa(&th_knob, LV_OPA_COVER);
   lv_style_set_radius(&th_knob, LV_RADIUS_CIRCLE);
   lv_style_set_shadow_width(&th_knob, 0);
-  lv_style_init(&th_arc);
+  lv_style_reset(&th_arc);
   lv_style_set_arc_color(&th_arc, color::surface2);
   lv_style_set_arc_width(&th_arc, 3);
   lv_style_set_bg_opa(&th_arc, LV_OPA_TRANSP);
-  lv_style_init(&th_arc_ind);
+  lv_style_reset(&th_arc_ind);
   lv_style_set_arc_color(&th_arc_ind, color::accent);
   lv_style_set_arc_width(&th_arc_ind, 3);
-  lv_style_init(&th_check);
+  lv_style_reset(&th_check);
   lv_style_set_border_color(&th_check, color::line);
   lv_style_set_border_width(&th_check, 2);
   lv_style_set_radius(&th_check, 4);
   lv_style_set_bg_opa(&th_check, LV_OPA_TRANSP);
-  lv_style_init(&th_check_on);
+  lv_style_reset(&th_check_on);
   lv_style_set_bg_color(&th_check_on, color::accent);
   lv_style_set_bg_opa(&th_check_on, LV_OPA_COVER);
   lv_style_set_border_color(&th_check_on, color::accent);
   lv_style_set_text_color(&th_check_on, color::on_accent);
-  lv_style_init(&th_list);
+  lv_style_reset(&th_list);
   lv_style_set_bg_color(&th_list, color::surface2);
   lv_style_set_border_width(&th_list, 0);
   lv_style_set_radius(&th_list, 6);
   lv_style_set_text_color(&th_list, color::text);
-  lv_style_init(&th_sel);
+  lv_style_reset(&th_sel);
   lv_style_set_bg_color(&th_sel, color::accent);
   lv_style_set_bg_opa(&th_sel, LV_OPA_COVER);
   lv_style_set_text_color(&th_sel, color::on_accent);
 
-  lv_theme_t* base = lv_theme_default_init(disp, color::accent, color::info, true, font_body);
+  lv_theme_t* base = lv_theme_default_init(disp, color::accent, color::info, !shown_canvas().light, font_body);
   g_theme = *base;
   lv_theme_set_parent(&g_theme, base);
   lv_theme_set_apply_cb(&g_theme, theme_apply_cb);
@@ -288,6 +349,14 @@ void paint_label(lv_obj_t* l, lv_opa_t opa) {
   lv_obj_add_style(l, opa == LV_OPA_COVER ? &st_paint : &st_paint_dim, ON_FOCUS);
 }
 
+void solid_focus(lv_obj_t* o) {
+  lv_obj_set_style_bg_color(o, color::accent, LV_STATE_FOCUSED);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_FOCUSED);
+  lv_obj_set_style_text_color(o, color::on_accent, LV_STATE_FOCUSED);
+  lv_obj_set_style_outline_width(o, 0, LV_STATE_FOCUS_KEY);
+  focus_surface(o, false);
+}
+
 // ---------------- layout ----------------
 static void back_cb(lv_event_t*) { back(); }
 
@@ -328,9 +397,14 @@ void header_set_right(lv_obj_t* h, const char* right) {
   lv_obj_t* r = lv_obj_get_child_count(h) > 2 ? lv_obj_get_child(h, 2) : nullptr;
   if (!r) {
     r = label(h, "", font_small, color::text_dim);
-    lv_obj_set_style_max_width(r, 140, 0);
     lv_obj_set_height(r, lv_font_get_line_height(font_small));
   }
+  // past 140 px the text ends in … (the dots need a fixed width); shorter, the label hugs it
+  lv_point_t size;
+  lv_text_get_size(&size, right ? right : "", font_small, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  bool cut = size.x > 140;
+  lv_label_set_long_mode(r, cut ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(r, cut ? 140 : LV_SIZE_CONTENT);
   lv_label_set_text(r, right ? right : "");
 }
 
@@ -1127,12 +1201,15 @@ void battery_glyph_set(lv_obj_t* o, int pct, bool charging) {
   lv_obj_invalidate(o);
 }
 
-// Muted hues that hold black initials and never read as the yellow focus colour.
+// Muted hues that never read as the focus colour: pastel on dark, deep on white.
 static const uint32_t k_avatar[] = {0xF5A3A3, 0xF6B77A, 0xA7E3B4, 0x93C5FD, 0xC4B5FD,
                                     0xF0ABD3, 0x8FDBD6, 0xD4D99A, 0xE2C2A4, 0xB9C3D6};
+static const uint32_t k_avatar_light[] = {0x9F2F2F, 0x8A4B0F, 0x1F6B39, 0x1D4ED8, 0x5B3FC4,
+                                          0x9D2A6E, 0x0F6B66, 0x5C6113, 0x74482A, 0x3F4C6B};
 
 lv_color_t avatar_color(const char* name) {
-  return lv_color_hex(k_avatar[name_hash(name) % (sizeof k_avatar / sizeof k_avatar[0])]);
+  uint32_t i = name_hash(name) % (sizeof k_avatar / sizeof k_avatar[0]);
+  return lv_color_hex(shown_canvas().light ? k_avatar_light[i] : k_avatar[i]);
 }
 
 lv_obj_t* avatar(lv_obj_t* parent, const char* name, int size) {
@@ -1149,7 +1226,7 @@ lv_obj_t* avatar(lv_obj_t* parent, const char* name, int size) {
   char ini[9];
   initials(name, ini);
   lv_obj_t* l = label(a, ini, size >= 40 ? font_title : size >= 32 ? font_body_strong : font_small_strong,
-                      color::surface);
+                      color::bg);
   lv_obj_center(l);
   return a;
 }
@@ -1199,13 +1276,13 @@ lv_obj_t* qr(lv_obj_t* parent, const char* text, int size) {
   lv_obj_remove_style_all(frame);
   lv_obj_set_size(frame, size, size);
   lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(frame, color::text, 0);
+  lv_obj_set_style_bg_color(frame, color::paper, 0);
   lv_obj_set_style_radius(frame, 6, 0);
   lv_obj_remove_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_t* q = lv_qrcode_create(frame);
   lv_qrcode_set_size(q, size - 2 * margin);
   lv_qrcode_set_dark_color(q, lv_color_black());
-  lv_qrcode_set_light_color(q, color::text);
+  lv_qrcode_set_light_color(q, color::paper);
   lv_qrcode_update(q, text, strlen(text));
   lv_obj_center(q);
   return q;

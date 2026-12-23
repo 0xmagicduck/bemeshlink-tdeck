@@ -162,6 +162,8 @@ void poll() {
       mesh_api::Contact c;
       if (!mesh_api::contact_at(atoi(a), c)) continue;
       ev.type = mesh_api::EV_DIRECT_MSG; ev.contact = &c; ev.text = text; ev.hops = (uint8_t)(c.path_len < 0 ? 3 : c.path_len);
+      static mesh_api::Contact author;   // a room post: signed by the first contact
+      if (c.type == mesh_api::TYPE_ROOM && mesh_api::contact_at(0, author)) ev.author = author.pub_key;
       mesh_api::sim_emit(ev);
     }
   }

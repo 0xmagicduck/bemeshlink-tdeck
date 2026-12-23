@@ -90,7 +90,7 @@ int main() {
   assert(!strcmp(hdop_quality(3.f), "moyenne") && !strcmp(hdop_quality(9.f), "faible"));
   assert(!strcmp(file_label("/identity/_main.id"), "Identité du nœud"));
   assert(!strcmp(file_label("/bl/"), "Annonces reçues"));
-  assert(!strcmp(file_label("/contacts3"), "Contacts") && !strcmp(file_label("/msgs/dm"), "/msgs/dm"));
+  assert(!strcmp(file_label("/contacts3"), "Contacts") && !strcmp(file_label("/msgs/dm"), "Messages privés") && !strcmp(file_label("/autre"), "/autre"));
 
   uint8_t key[32];
   for (int i = 0; i < 32; i++) key[i] = (uint8_t)(0xA0 + i);
@@ -98,6 +98,10 @@ int main() {
   contact_uri(b, sizeof b, "Café & Co", key);
   assert(!strncmp(b, "meshcore://contact/add?name=Caf%C3%A9%20%26%20Co&public_key=a0a1a2", 66));
   assert(!strcmp(b + strlen(b) - 7, "&type=1"));
+
+  // factory name = first 4 bytes of the key in hex, either case
+  assert(is_default_name("A0A1A2A3", key) && is_default_name("a0a1a2a3", key));
+  assert(!is_default_name("A0A1A2", key) && !is_default_name("Marie Ixelles", key) && !is_default_name("A0A1A2A4", key));
 
   // API base
   assert(normalize_base_url("https://bemeshlink.app/", b, sizeof b) && !strcmp(b, "https://bemeshlink.app"));

@@ -21,8 +21,17 @@ constexpr int BAR_H = 40;      // bottom action bar
 // text > text_dim > text_faint = three levels of emphasis. accent (Belgian yellow) is only a fill under
 // on_accent text (focus, badges) or a mark on black; danger only for "down" and errors.
 namespace color {
-extern const lv_color_t bg, surface, surface2, line, text, text_dim, text_faint;
-extern const lv_color_t accent, on_accent, ok, warn, danger, info;
+extern lv_color_t bg, surface, surface2, line, text, text_dim, text_faint;
+extern lv_color_t accent, on_accent, ok, warn, danger, info;
+extern const lv_color_t paper;   // white in every theme: QR codes (scanners need dark on light)
+}
+// ---- theme (ui/palette.h has the values) ----
+namespace theme {
+int accent();                          // index in palette::ACCENTS
+int canvas();                          // index in palette::CANVASES
+void set(int accent, int canvas);      // saves and applies at once; rebuild the current page after it
+void force_dark(bool on);              // the map draws dark tiles whatever the canvas
+int generation();                      // bumps on every change: static styles compare it
 }
 // ---- type (Archivo; mono B612 Mono; every text font falls back to colour Noto emoji, emoji_font.cpp) ----
 extern const lv_font_t* font_small;   // 12 px: captions, status bar, details
@@ -74,6 +83,7 @@ void open(const char* app_id);
 // map "at:<lat>,<lon>" or "wardrive" (trail layer on, framed).
 void open(const char* app_id, const char* arg);
 const char* open_arg();             // "" when opened without an argument
+bool came_back();                   // create() runs because the user went back to the app
 void back();                        // app's on_back first, then previous screen
 void home();
 App* current();
@@ -100,6 +110,10 @@ lv_obj_t* reader(lv_obj_t* root);
 lv_obj_t* action_bar(lv_obj_t* root, const char* hint = nullptr);
 
 // ---- rows and lists ----
+// For rows an app builds itself: the yellow fill of the kit while focused. Call once the children exist;
+// labels that set their own colour need paint_label() to turn black with it.
+void solid_focus(lv_obj_t* obj);
+void paint_label(lv_obj_t* label, lv_opa_t focus_opa);
 // Focusable row: icon, title, detail line, right-hand value. Returns the row (user data = user).
 // Focus paints the row yellow with black text; children created by the kit follow automatically.
 lv_obj_t* row(lv_obj_t* list, const char* icon, const char* title, const char* detail,
@@ -178,6 +192,8 @@ int rssi_bars(int rssi_dbm);     // Wi-Fi RSSI -> 0-4
 // Battery outline with fill; red at 10 % and below, bolt while charging.
 lv_obj_t* battery_glyph(lv_obj_t* parent);
 void battery_glyph_set(lv_obj_t* glyph, int percent, bool charging);
+// The colour of a person or channel, the same everywhere (avatars, sender names).
+lv_color_t avatar_color(const char* name);
 // Initials in a circle, colour stable per name (same name = same colour everywhere).
 lv_obj_t* avatar(lv_obj_t* parent, const char* name, int size = 28);
 // The Chirp mark (one wrapped LoRa up-chirp) at size x size px.

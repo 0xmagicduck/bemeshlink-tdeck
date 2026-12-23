@@ -73,8 +73,9 @@ uint32_t total_bytes();
 
 // ---- history ----
 // Appends a message; returns its id (0 on failure). Updates preview, last and counters.
+// ts is the sender's clock; received = ours, what orders and dates the list (0 = same as ts).
 uint32_t add_message(Conv* c, uint8_t flags, uint32_t ts, uint8_t hops, int8_t snr4,
-                     const char* sender, const char* text);
+                     const char* sender, const char* text, uint32_t received = 0);
 void add_reaction(Conv* c, bool mine, const char* sender, const char* raw);   // raw wire text
 void set_state(Conv* c, uint32_t id, uint8_t state);
 // Loads the last `cap` messages (oldest first) with reactions and states folded; returns n.

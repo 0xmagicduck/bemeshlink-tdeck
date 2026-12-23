@@ -8,6 +8,7 @@
 #include "core/power.h"
 #include "core/battery.h"
 #include "core/settings.h"
+#include "core/sound.h"
 #include "core/sys.h"
 #include <stdio.h>
 #include <string.h>
@@ -76,6 +77,9 @@ void build_display() {
   }, LV_EVENT_VALUE_CHANGED, nullptr);
 
   stepper_limits(d_bright, power::brightness() <= 1, power::brightness() >= 16);
+  if (uint8_t cap = power::brightness_cap(); cap < 16)   // why the slider may seem to do nothing
+    hint(col, cap == 3 ? "Écran de nuit actif : 3/16 au plus pour le moment."
+                       : "Mode économie : 4/16 au plus pour le moment.");
   setlogic::fmt_timeout(b, sizeof b, power::screen_timeout_s());
   d_timeout = stepper(col, "Veille de l’écran", b, [](lv_event_t*) { timeout_step(-1); },
                       [](lv_event_t*) { timeout_step(1); });
@@ -85,6 +89,11 @@ void build_display() {
   d_kbd = stepper(col, "Clavier éclairé", setlogic::KBD_NAMES[k], [](lv_event_t*) { kbd_step(-1); },
                   [](lv_event_t*) { kbd_step(1); });
   stepper_limits(d_kbd, k == 0, k == setlogic::KBD_COUNT - 1);
+  char night[64];
+  snprintf(night, sizeof night, "De %02d:%02d à %02d:%02d (horaires dans Sons)", sound::night_from() / 60,
+           sound::night_from() % 60, sound::night_to() / 60, sound::night_to() % 60);
+  switch_row(col, "Écran tamisé la nuit", night, power::night_dim(),
+             [](lv_event_t* e) { power::set_night_dim(switch_on(e)); });
   hint(col, "Écran éteint, le nœud continue de recevoir. Une touche ou la boule le rallume.");
 }
 
@@ -255,12 +264,12 @@ void build_about() {
   lv_obj_remove_style_all(qbox);
   lv_obj_set_size(qbox, 108, 108);
   lv_obj_set_style_bg_opa(qbox, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(qbox, ui::color::text, 0);
+  lv_obj_set_style_bg_color(qbox, ui::color::paper, 0);
   lv_obj_set_style_radius(qbox, 6, 0);
   a_qr = lv_qrcode_create(qbox);
   lv_qrcode_set_size(a_qr, 100);   // 2 px per module up to QR version 8 (the contact URI)
-  lv_qrcode_set_dark_color(a_qr, ui::color::on_accent);
-  lv_qrcode_set_light_color(a_qr, ui::color::text);
+  lv_qrcode_set_dark_color(a_qr, lv_color_black());
+  lv_qrcode_set_light_color(a_qr, ui::color::paper);
   lv_obj_center(a_qr);
   lv_obj_t* right = lv_obj_create(c);
   lv_obj_remove_style_all(right);
@@ -350,7 +359,7 @@ void build_battery() {
   battery_tick();
   ui::section(col, "Économie d’énergie");
   char d[96];
-  snprintf(d, sizeof d, "Sous %u %% sur batterie : écran plus sombre, veille en 30 s, clavier éteint", power::eco_threshold());
+  snprintf(d, sizeof d, "Sous %u %% : moins de lumière, veille en 30 s", power::eco_threshold());
   switch_row(col, "Économie automatique", d, power::eco_auto(), [](lv_event_t* e) { power::set_eco_auto(switch_on(e)); });
   switch_row(col, "Économie maintenant", "Les mêmes réglages, quel que soit le niveau", power::eco_forced(),
              [](lv_event_t* e) { power::set_eco_forced(switch_on(e)); });

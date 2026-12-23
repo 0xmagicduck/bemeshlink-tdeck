@@ -21,6 +21,8 @@ void show(View v);                // rebuilds the screen for v
 void open_chat(Conv* c);
 int channel_slot(const Conv* c);  // mesh slot of a channel conversation, -1 when gone
 bool has_path(const Conv* c);
+bool is_room(const Conv* c);      // a room server: posts carry their author
+void leave_for_map(double lat, double lon);   // shows a position on the map
 void my_name(char* out, size_t cap);
 int max_bytes(const Conv* c);     // text limit for this conversation
 // Sends body (with an optional reply prefix already included). False with a toast on failure.
@@ -34,6 +36,10 @@ void react(Conv* c, const Msg& m, const char* emoji);
 void mark_read(Conv* c);
 void update_badge();
 void leave(Conv* c);              // removes a channel (slot + history)
+// Joins the channel or adds the contact of a meshcore:// link, then opens it. False with a toast.
+bool join_link(const char* url);
+const char* draft_of(const Conv* c);   // text left in the composer, nullptr when none (RAM only)
+void draft_forget(const Conv* c);
 
 // ---- screens ----
 void build_list(lv_obj_t* root);
@@ -45,6 +51,7 @@ void build_join_key(lv_obj_t* root);
 void build_create_private(lv_obj_t* root);
 void build_share_key(lv_obj_t* root);
 void build_contacts(lv_obj_t* root);
+void contacts_free();
 void build_search(lv_obj_t* root);
 // Live updates while a screen is up (called by the event handlers).
 void list_refresh();
@@ -58,7 +65,7 @@ extern char g_share_name[32];               // ShareKey: channel just created or
 extern int g_share_slot;
 
 // ---- local UI kit (ui_kit.cpp); candidates for ui:: ----
-lv_obj_t* icon_button(lv_obj_t* parent, const char* symbol, lv_event_cb_t cb, void* user);
+using ui::icon_button;
 lv_obj_t* avatar(lv_obj_t* parent, const char* name, bool channel, int size);
 lv_color_t sender_color(const char* name);
 lv_obj_t* pill(lv_obj_t* parent, const char* text, bool strong);
@@ -72,6 +79,7 @@ void sheet_close();
 bool sheet_is_open();
 lv_obj_t* choice_row(lv_obj_t* list, const char* title, const char* detail, bool selected, lv_event_cb_t cb, void* user);
 lv_obj_t* hint(lv_obj_t* parent, const char* text);
+void yellow_key(lv_obj_t* b);   // solid focus for a small emoji button
 lv_obj_t* screen_column(lv_obj_t* root);   // ui::column with the app's spacing
 void format_clock(uint32_t ts, char* out, size_t cap);   // "14:02"
 void format_day(uint32_t ts, char* out, size_t cap);     // "Aujourd’hui", "Hier", "jeudi 17 décembre"

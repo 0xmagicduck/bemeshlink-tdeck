@@ -154,22 +154,22 @@ static void ask_install(lv_event_t*) {
   if (!S.have) return;
   char title[48], text[200];
   snprintf(title, sizeof title, "Installer %s ?", S.m.version.c_str());
-  snprintf(text, sizeof text, "%s à télécharger. Le T-Deck reste utilisable et ne redémarre qu'avec votre accord.",
+  snprintf(text, sizeof text, "%s à télécharger. Le T-Deck reste utilisable et ne redémarre qu’avec votre accord.",
            otam::fmt_size(S.m.size).c_str());
   ui::confirm(title, text, "Installer", [](bool yes, void*) { if (yes) start_install(); }, nullptr);
 }
 
 static const char* error_text(ota::Error e) {
   switch (e) {
-    case ota::Error::Offline: return "Le Wi-Fi s'est déconnecté avant le début du téléchargement.";
+    case ota::Error::Offline: return "Le Wi-Fi s’est déconnecté avant le début du téléchargement.";
     case ota::Error::Busy: return "Le T-Deck manque de mémoire pour télécharger maintenant.";
-    case ota::Error::Http: return "Le serveur n'a pas fourni le bon fichier.";
+    case ota::Error::Http: return "Le serveur n’a pas fourni le bon fichier.";
     case ota::Error::Network: return "La connexion a été interrompue pendant le téléchargement.";
     case ota::Error::TooBig: return "Cette version est trop grande pour ce T-Deck.";
-    case ota::Error::Flash: return "L'écriture en mémoire a échoué.";
+    case ota::Error::Flash: return "L’écriture en mémoire a échoué.";
     case ota::Error::Hash: return "Le fichier reçu ne correspond pas à la version signée. Il a été écarté.";
-    case ota::Error::Image: return "Le fichier reçu n'est pas un firmware valide. Il a été écarté.";
-    default: return "Le téléchargement s'est arrêté.";
+    case ota::Error::Image: return "Le fichier reçu n’est pas un firmware valide. Il a été écarté.";
+    default: return "Le téléchargement s’est arrêté.";
   }
 }
 
@@ -348,16 +348,16 @@ static const char* check_error_text(char* buf, size_t n) {
   switch (S.err) {
     case CE_OFFLINE: return "Pas de Wi-Fi. Connectez-vous dans Réglages.";
     case CE_NETWORK: return "Le serveur ne répond pas. Réessayez dans un moment.";
-    case CE_UNPUBLISHED: return "Aucune version n'est encore publiée sur ce canal.";
+    case CE_UNPUBLISHED: return "Aucune version n’est encore publiée sur ce canal.";
     case CE_SERVER: snprintf(buf, n, "Le serveur a répondu par une erreur (%d).", S.http); return buf;
-    case CE_SIGNATURE: return "La version publiée n'a pas la signature BeMeshLink. Elle est ignorée.";
+    case CE_SIGNATURE: return "La version publiée n’a pas la signature BeMeshLink. Elle est ignorée.";
     default: return "La réponse du serveur est illisible.";
   }
 }
 
 // A row's detail line wraps freely; keep a preview to two lines.
 static void clamp_detail(lv_obj_t* row, int lines) {
-  lv_obj_t* mid = lv_obj_get_child(row, 0);
+  lv_obj_t* mid = lv_obj_get_child(row, 1);   // [0] is the icon
   if (!mid || lv_obj_get_child_count(mid) < 2) return;
   lv_obj_t* d = lv_obj_get_child(mid, 1);
   lv_obj_set_height(d, lines * lv_font_get_line_height(ui::font_small));
@@ -372,11 +372,11 @@ static void build_main(lv_obj_t* root) {
 
   if (S.unconfirmed) {
     uint32_t left = sys::millis() < ota::guard::CONFIRM_AFTER_MS ? (ota::guard::CONFIRM_AFTER_MS - sys::millis()) / 1000 + 1 : 0;
-    snprintf(sub, sizeof sub, "BeMeshLink %s vérifie qu'il démarre bien. Encore %lu s.", running, (unsigned long)left);
+    snprintf(sub, sizeof sub, "BeMeshLink %s vérifie qu’il démarre bien. Encore %lu s.", running, (unsigned long)left);
     g_sub = status(pg, LV_SYMBOL_REFRESH, ui::color::info, "Finalisation", sub, ui::color::text_dim,
                    "Si quelque chose ne va pas, le T-Deck reviendra de lui-même à la version précédente.");
   } else if (p.phase == ota::Phase::Ready) {
-    snprintf(sub, sizeof sub, "BeMeshLink %s est téléchargé et vérifié. Il s'installe au redémarrage.", S.m.version.c_str());
+    snprintf(sub, sizeof sub, "BeMeshLink %s est téléchargé et vérifié. Il s’installe au redémarrage.", S.m.version.c_str());
     status(pg, LV_SYMBOL_OK, ui::color::ok, "Prêt à installer", sub);
   } else if (S.checking) {
     snprintf(sub, sizeof sub, "Canal %s", channel_label());
@@ -385,7 +385,7 @@ static void build_main(lv_obj_t* root) {
     char title[48];
     snprintf(title, sizeof title, "BeMeshLink %s", S.m.version.c_str());
     std::string date = otam::fmt_date(S.m.date);
-    if (skipped(S.m)) snprintf(sub, sizeof sub, "Cette version n'a pas démarré sur votre T-Deck lors d'un premier essai.");
+    if (skipped(S.m)) snprintf(sub, sizeof sub, "Cette version n’a pas démarré sur votre T-Deck lors d’un premier essai.");
     else snprintf(sub, sizeof sub, "Nouvelle version · %s%s%s", otam::fmt_size(S.m.size).c_str(), date.empty() ? "" : " · ", date.c_str());
     status(pg, LV_SYMBOL_DOWNLOAD, ui::color::accent, title, sub, skipped(S.m) ? ui::color::warn : ui::color::text_dim);
   } else if (!online && (S.err == CE_OFFLINE || !S.have)) {
@@ -394,7 +394,7 @@ static void build_main(lv_obj_t* root) {
     char buf[80];
     status(pg, LV_SYMBOL_WARNING, ui::color::warn, "Vérification impossible", check_error_text(buf, sizeof buf));
   } else {
-    if (S.err == CE_UNPUBLISHED) snprintf(sub, sizeof sub, "Aucune version publiée sur le canal %s pour l'instant.", channel_label());
+    if (S.err == CE_UNPUBLISHED) snprintf(sub, sizeof sub, "Aucune version publiée sur le canal %s pour l’instant.", channel_label());
     else snprintf(sub, sizeof sub, "BeMeshLink %s · %s", running, last_check_text().c_str());
     lv_obj_t* l = status(pg, LV_SYMBOL_OK, ui::color::ok, "Votre T-Deck est à jour", sub);
     if (S.err == CE_NONE) g_sub = l;
@@ -541,7 +541,7 @@ static void build_channel(lv_obj_t* root) {
   lv_obj_t* a = ui::row(pg, beta ? "" : LV_SYMBOL_OK, "Stable", "Versions éprouvées. Recommandé.", nullptr, pick_channel, (void*)0);
   lv_obj_t* b = ui::row(pg, beta ? LV_SYMBOL_OK : "", "Bêta", "Les nouveautés en avance, parfois avec des bugs.", nullptr,
                         pick_channel, (void*)1);
-  para(pg, "En revenant à Stable, vous gardez la version installée jusqu'à la prochaine version stable.",
+  para(pg, "En revenant à Stable, vous gardez la version installée jusqu’à la prochaine version stable.",
        ui::color::text_faint, ui::font_small);
   ui::focus(beta ? b : a);
 }
@@ -591,7 +591,7 @@ static void tick(lv_timer_t*) {
     snprintf(buf, sizeof buf, "%lu %%", (unsigned long)(permille / 10));
     lv_label_set_text(g_pct, buf);
     lv_bar_set_value(g_bar, p.phase == ota::Phase::Verifying ? 1000 : permille, LV_ANIM_OFF);
-    if (p.phase == ota::Phase::Verifying) snprintf(buf, sizeof buf, "Contrôle de l'empreinte et de la signature…");
+    if (p.phase == ota::Phase::Verifying) snprintf(buf, sizeof buf, "Contrôle de l’empreinte et de la signature…");
     else {
       std::string eta = otam::fmt_eta(p.done, p.total, sys::millis() - S.started_ms);
       snprintf(buf, sizeof buf, "%s sur %s%s%s", otam::fmt_size(p.done).c_str(), otam::fmt_size(p.total).c_str(),
@@ -603,7 +603,7 @@ static void tick(lv_timer_t*) {
     uint32_t now = sys::millis();
     uint32_t left = now < ota::guard::CONFIRM_AFTER_MS ? (ota::guard::CONFIRM_AFTER_MS - now) / 1000 + 1 : 0;
     char sub[128];
-    snprintf(sub, sizeof sub, "BeMeshLink %s vérifie qu'il démarre bien. Encore %lu s.", ota::running_version(), (unsigned long)left);
+    snprintf(sub, sizeof sub, "BeMeshLink %s vérifie qu’il démarre bien. Encore %lu s.", ota::running_version(), (unsigned long)left);
     lv_label_set_text(g_sub, sub);
   }
 }
@@ -648,7 +648,7 @@ static void boot() {
   if (ota::take_outcome(v, sizeof v) == ota::Outcome::RolledBack) {
     settings::set_str("ota_skip", v);   // do not offer it again; a newer version clears this naturally
     char t[96];
-    snprintf(t, sizeof t, "BeMeshLink %s n'a pas pu démarrer. Retour à %s.", v, ota::running_version());
+    snprintf(t, sizeof t, "BeMeshLink %s n’a pas pu démarrer. Retour à %s.", v, ota::running_version());
     ui::toast(t, ui::Toast::Warn);
   }
 }
@@ -670,14 +670,14 @@ static void bg_loop() {
   if (p.phase != S.last_phase) {
     S.last_phase = p.phase;
     update_badge();
-    if (!g_root && p.phase == ota::Phase::Ready) ui::toast("Mise à jour prête : redémarrez pour l'installer.", ui::Toast::Ok);
+    if (!g_root && p.phase == ota::Phase::Ready) ui::toast("Mise à jour prête : redémarrez pour l’installer.", ui::Toast::Ok);
     if (!g_root && p.phase == ota::Phase::Failed && p.error != ota::Error::Cancelled)
       ui::toast("La mise à jour a échoué. Votre version actuelle est intacte.", ui::Toast::Error);
     if (p.phase != ota::Phase::Downloading && p.phase != ota::Phase::Verifying) ui::set_activity("update", nullptr);
     if (p.phase == ota::Phase::Failed && p.error == ota::Error::Cancelled) {
       S.installing = false;
       ota::clear();
-      ui::toast("Téléchargement annulé. Rien n'a changé.", ui::Toast::Info);
+      ui::toast("Téléchargement annulé. Rien n’a changé.", ui::Toast::Info);
     }
   }
   if (p.phase == ota::Phase::Downloading && now - S.activity_ms > 500 && p.total) {

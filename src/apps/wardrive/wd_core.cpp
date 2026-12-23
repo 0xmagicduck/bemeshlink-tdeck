@@ -81,6 +81,27 @@ void heard_add_echo(Heard* list, int& n, const char* id, bool direct, float snr)
   h.snr = direct ? snr : 0;
 }
 
+bool same_id(const char* a, const char* b) {
+  size_t la = strlen(a), lb = strlen(b), n = la < lb ? la : lb;
+  return n && !strncmp(a, b, n);
+}
+
+bool id_of_key(const char* id, const uint8_t* key, int key_len) {
+  int n = (int)strlen(id) / 2;
+  if (n > key_len) n = key_len;
+  if (n <= 0 || n > 4) return false;
+  char k[9];
+  hex(key, n, k, false);
+  return same_id(id, k);
+}
+
+bool same_heard(const Heard& a, const Heard& b) {
+  if (a.disc && b.disc) return !memcmp(a.key, b.key, 32);
+  if (a.disc) return id_of_key(b.id, a.key, 32);
+  if (b.disc) return id_of_key(a.id, b.key, 32);
+  return same_id(a.id, b.id);
+}
+
 bool heard_add_disc(Heard* list, int& n, const DiscAnswer& a, float local_snr, int16_t rssi) {
   for (int i = 0; i < n; i++) if (list[i].disc && !memcmp(list[i].key, a.pub_key, 32)) return false;
   if (n >= MAX_HEARD) return false;

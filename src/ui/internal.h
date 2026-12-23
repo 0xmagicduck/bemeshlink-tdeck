@@ -16,7 +16,6 @@ lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, lv_co
 void one_line(lv_obj_t* label);
 // A label that turns black (dimmed by opa) on a focused parent.
 void paint_label(lv_obj_t* label, lv_opa_t focus_opa = LV_OPA_COVER);
-lv_color_t avatar_color(const char* name);
 
 // Overlays (overlay.cpp) take the input with their own group.
 void modal_enter(lv_group_t* grp);
@@ -29,6 +28,10 @@ void home_build(lv_obj_t* root);
 void home_destroy();
 void home_tick();           // once a second while home is on screen
 void home_note_rx();        // a frame was heard (mesh pulse)
+void home_quick_actions();  // the sheet opened by Space on home
+void home_opened(const char* app_id);   // focus returns to it
+// Status bar colours and styles after a theme change (nav.cpp)
+void theme_changed();
 
 // Status bar (nav.cpp)
 void bar_set_home(bool on_home);

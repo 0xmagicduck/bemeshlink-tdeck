@@ -80,7 +80,7 @@ static void leave_cb(lv_event_t*) {
     g_conv = nullptr;
     g_from_arg = false;
     show(View::List);
-  }, nullptr);
+  }, nullptr, true);
 }
 
 static void clear_cb(lv_event_t*) {
@@ -90,7 +90,7 @@ static void clear_cb(lv_event_t*) {
     g_conv->preview[0] = 0;
     msgstore::dirty();
     show(View::Chat);
-  }, nullptr);
+  }, nullptr, true);
 }
 
 static void reset_path_cb(lv_event_t*) {
@@ -213,12 +213,12 @@ void build_share_key(lv_obj_t* root) {
   lv_obj_remove_style_all(frame);
   lv_obj_set_size(frame, 136, 136);
   lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(frame, ui::color::text, 0);
+  lv_obj_set_style_bg_color(frame, ui::color::paper, 0);
   lv_obj_set_style_radius(frame, 8, 0);
   lv_obj_t* qr = lv_qrcode_create(frame);
   lv_qrcode_set_size(qr, 124);
-  lv_qrcode_set_dark_color(qr, ui::color::bg);
-  lv_qrcode_set_light_color(qr, ui::color::text);
+  lv_qrcode_set_dark_color(qr, lv_color_black());
+  lv_qrcode_set_light_color(qr, ui::color::paper);
   lv_qrcode_update(qr, link, strlen(link));
   lv_obj_center(qr);
 

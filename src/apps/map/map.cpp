@@ -336,7 +336,8 @@ Hit hit_test(int x, int y, int radius) {
     for (int i = 0; i < g_np_contact; i++) consider(S_CONTACT, i, to_screen(g_pcontact[i], radius, sx, sy), sx, sy);
   if (g_layers & L_NETWORK)
     for (int i = 0; i < g_np_node; i++) consider(S_NODE, i, to_screen(g_pnode[i], radius, sx, sy), sx, sy);
-  if (g_has_pin) consider(S_PIN, 0, to_screen(g_pin_lat, g_pin_lon, radius, sx, sy), sx, sy);
+  // a pin dropped on a marker ("Voir sur la carte") must not hide it: the marker wins
+  if (g_has_pin && best.kind == S_NONE) consider(S_PIN, 0, to_screen(g_pin_lat, g_pin_lon, radius, sx, sy), sx, sy);
   return best;
 }
 
@@ -464,6 +465,8 @@ void draw_cb(lv_event_t* e) {
   }
 
   g_nlabels = 0;
+  // no name over the legend and the scale bar, bottom left
+  g_labels[g_nlabels++] = {{ox, oy + MH - (g_legend && !lv_obj_has_flag(g_legend, LV_OBJ_FLAG_HIDDEN) ? 64 : 34), ox + 180, oy + MH}};
   const bool names = g_z >= 15;
   const double mpp = meters_per_pixel(center_lat(), g_z);
 
@@ -822,6 +825,10 @@ void card_action(lv_event_t*) {
     for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", k.key[i]);
     if (k.type == mesh_api::TYPE_CHAT) { snprintf(arg, sizeof arg, "dm:%s", hex); ui::open("messages", arg); }
     else { snprintf(arg, sizeof arg, "key:%s", hex); ui::open("nodes", arg); }
+  } else if (g_sel == S_NODE && g_sel_i < mapdata::net_count()) {
+    for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", mapdata::net_nodes()[g_sel_i].key[i]);
+    snprintf(arg, sizeof arg, "rep:%s", hex);
+    ui::open("network", arg);
   }
 }
 
@@ -837,7 +844,7 @@ void fmt_ago(char* out, size_t n, uint32_t then) {
   uint32_t now = mesh_api::now();
   if (!then || then > now + 60) { out[0] = 0; return; }
   uint32_t s = now > then ? now - then : 0;
-  if (s < 120) snprintf(out, n, "à l'instant");
+  if (s < 120) snprintf(out, n, "à l’instant");
   else if (s < 3600) snprintf(out, n, "il y a %u min", (unsigned)(s / 60));
   else if (s < 86400 * 2) snprintf(out, n, "il y a %u h", (unsigned)(s / 3600));
   else snprintf(out, n, "il y a %u j", (unsigned)(s / 86400));
@@ -875,6 +882,7 @@ void open_card(SelKind kind, int i) {
     snprintf(detail, sizeof detail, "%s · %s", st[n.status & 3], n.room ? "salon" : "répéteur");
     dot = status_color(n.status);
     has_dot = true;
+    action = "Fiche";
     // a repeater I also know through the mesh: open its page in Nœuds
     for (int j = 0; j < mapdata::contact_count(); j++)
       if (key_matches(mapdata::contacts()[j].key, n.key)) { g_sel = S_CONTACT; g_sel_i = j; action = "Détails"; break; }

@@ -239,14 +239,16 @@ void make_preview(char* out, size_t cap, bool channel, bool out_msg, const char*
   out[msg::utf8_fit(out, cap - 1)] = 0;
 }
 
-uint32_t add_message(Conv* c, uint8_t flags, uint32_t ts, uint8_t hops, int8_t snr4, const char* sender, const char* text) {
+uint32_t add_message(Conv* c, uint8_t flags, uint32_t ts, uint8_t hops, int8_t snr4, const char* sender, const char* text, uint32_t received) {
   if (!c) return 0;
   uint8_t rec[sizeof(RecHead) + 32 + 256];
   uint32_t id = c->next_id++;
   int len = encode(rec, sizeof rec, R_MSG, flags, hops, snr4, ts, id, sender, text, nullptr, 0);
   if (len < 0) return 0;
-  make_preview(c->preview, sizeof c->preview, c->kind == CH, flags & F_OUT, sender, text);
-  c->last = ts;
+  // a room post is signed: its author is not the conversation's name, so the preview says who
+  bool named = c->kind == CH || (sender && *sender && strcmp(sender, c->name));
+  make_preview(c->preview, sizeof c->preview, named, flags & F_OUT, sender, text);
+  c->last = received ? received : ts;
   dirty();
   return append_rec(c, rec, len) ? id : 0;
 }

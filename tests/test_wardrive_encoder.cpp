@@ -113,7 +113,23 @@ static void test_batch() {
   assert(parse_upload_reply("not json") == -1);
 }
 
+static void test_same_id() {   // 2-byte paths: the echo says "4e1a", the discovery answer "4e"
+  Heard l[MAX_HEARD];
+  int n = 0;
+  heard_add_echo(l, n, "4e1a", true, 5);
+  DiscAnswer a{};
+  a.pub_key[0] = 0x4e; a.pub_key[1] = 0x1a;
+  assert(heard_add_disc(l, n, a, 4, -90));
+  assert(n == 2 && same_heard(l[0], l[1]) && same_heard(l[1], l[0]));
+  a.pub_key[1] = 0xff;   // another repeater sharing the first byte: the full key tells them apart
+  assert(heard_add_disc(l, n, a, 4, -90) && !same_heard(l[0], l[2]) && !same_heard(l[1], l[2]));
+  heard_add_echo(l, n, "4eff", true, 1);
+  assert(!same_heard(l[0], l[3]) && same_heard(l[2], l[3]));
+  assert(same_id("4e", "4e1a") && !same_id("4e1b", "4e1a") && !same_id("", "4e"));
+}
+
 int main() {
+  test_same_id();
   test_parse();
   test_disc();
   test_heard();

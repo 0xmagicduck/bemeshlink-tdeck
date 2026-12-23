@@ -34,6 +34,8 @@ bool eco_forced() { return g_eco_forced; }
 void set_eco_forced(bool on) { g_eco_forced = on; }
 uint8_t eco_threshold() { return 20; }
 uint8_t brightness() { return g_b; }
+static bool g_night_dim;   // the simulator has no night hours: the switch alone counts
+uint8_t brightness_cap() { return g_night_dim ? 3 : g_eco_forced ? 4 : 16; }
 void set_brightness(uint8_t l) { g_b = l; }
 static uint8_t g_k = 64;
 uint8_t keyboard_light() { return g_k; }
@@ -42,9 +44,12 @@ uint16_t screen_timeout_s() { return g_t; }
 void set_screen_timeout_s(uint16_t s) { g_t = s; }
 void screen_wake() {}
 bool screen_on() { return true; }
+void screen_off() {}
+bool night_dim() { return g_night_dim; }
+void set_night_dim(bool on) { g_night_dim = on; }
 void tick() {}
-void reboot() {}
-void shutdown() {}
+void reboot() { flush(); }
+void shutdown() { flush(); }
 }
 
 namespace settings {
@@ -68,6 +73,13 @@ uint32_t free_heap() { return 182000; }
 uint32_t free_psram() { return 7400000; }
 const char* version() { return BML_VERSION; }
 const char* git_rev() { return BML_GIT_REV; }
+Diag diag() {
+  Diag d{};
+  d.reset_reason = 1;
+  d.uptime_s = sim_millis() / 1000;
+  d.heap_free = 182000; d.heap_min = 121000; d.psram_free = 7400000; d.psram_min = 6900000;
+  return d;
+}
 static std::string full(const char* p) { mkdir(SIM_DIR "/out", 0755); mkdir(SIM_DIR "/out/fs", 0755); return std::string(SIM_DIR "/out/fs") + p; }
 bool file_read(const char* p, void* buf, uint32_t max, uint32_t& len) {
   FILE* f = fopen(full(p).c_str(), "rb"); if (!f) return false;

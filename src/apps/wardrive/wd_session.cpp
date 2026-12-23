@@ -2,6 +2,7 @@
 #include "wardrive_mesh.h"
 #include "core/mesh_api.h"
 #include "core/net.h"
+#include "core/power.h"
 #include "core/settings.h"
 #include "core/sound.h"
 #include "core/sys.h"
@@ -335,13 +336,23 @@ void cov_from_trail() {
   free(buf);
 }
 
-Repeater* find_or_add(const char* id) {
+Repeater* find_or_add(const wd::Heard& h) {
   if (!g_reps) return nullptr;
-  for (int i = 0; i < g_nreps; i++) if (!strcmp(g_reps[i].id, id)) return &g_reps[i];
+  for (int i = 0; i < g_nreps; i++) {
+    Repeater& r = g_reps[i];
+    // has_remote: the key came from a discovery answer; else it is only a guess from the contacts
+    bool same = h.disc && r.has_remote ? !memcmp(r.key, h.key, r.key_len)
+                : h.disc            ? wd::id_of_key(r.id, h.key, 32)
+                : r.key_len         ? wd::id_of_key(h.id, r.key, r.key_len)
+                                    : wd::same_id(h.id, r.id);
+    if (!same) continue;
+    if (strlen(h.id) > strlen(r.id)) snprintf(r.id, sizeof r.id, "%s", h.id);
+    return &r;
+  }
   if (g_nreps >= MAX_REPS) return nullptr;
   Repeater* p = &g_reps[g_nreps++];
   memset(p, 0, sizeof *p);
-  snprintf(p->id, sizeof p->id, "%s", id);
+  snprintf(p->id, sizeof p->id, "%s", h.id);
   return p;
 }
 
@@ -349,10 +360,10 @@ Repeater* find_or_add(const char* id) {
 void note_repeaters(const Result& r) {
   for (int i = 0; i < r.n; i++) {
     const wd::Heard& h = r.heard[i];
-    Repeater* p = find_or_add(h.id);
+    Repeater* p = find_or_add(h);
     if (!p) continue;
     bool first = true;
-    for (int j = 0; j < i && first; j++) first = strcmp(r.heard[j].id, h.id) != 0;
+    for (int j = 0; j < i && first; j++) first = !wd::same_heard(r.heard[j], h);
     if (first) { p->heard++; p->last_ts = r.ts; }
     if (h.has_snr && (!p->has_snr || h.snr > p->snr)) { p->has_snr = true; p->snr = h.snr; }
     if (h.disc) {
@@ -509,7 +520,7 @@ int Result::unique() const {
   int u = 0;
   for (int i = 0; i < n; i++) {
     bool seen = false;
-    for (int j = 0; j < i && !seen; j++) seen = !strcmp(heard[i].id, heard[j].id);
+    for (int j = 0; j < i && !seen; j++) seen = wd::same_heard(heard[i], heard[j]);
     u += !seen;
   }
   return u;
@@ -532,6 +543,7 @@ void boot() {
   q_boot();
   load_session();
   mesh_api::subscribe(on_event, nullptr);
+  power::at_off([] { if (g_running) { rx_flush(true); save_session(); } });   // the session resumes at boot
   if (settings::get_int("wd_run", 0)) {   // rebooted mid-session (power cut in the car): carry on
     cov_from_trail();
     g_running = true;

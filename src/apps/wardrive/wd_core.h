@@ -44,6 +44,11 @@ struct Heard {
   float remote_snr;  // disc only: how the repeater heard us
   int16_t rssi;      // disc only, 0 = unknown
 };
+// Hop ids come in 1, 2 or 3 bytes (our ping's path hash size; discovery answers give one): the same
+// repeater when one is a prefix of the other, or starts the full key of a discovery answer.
+bool same_id(const char* a, const char* b);
+bool id_of_key(const char* id, const uint8_t* key, int key_len);
+bool same_heard(const Heard& a, const Heard& b);
 // Keeps the best direct SNR per id (an echo heard directly beats one relayed further).
 void heard_add_echo(Heard* list, int& n, const char* id, bool direct, float snr);
 // One answer per key; returns false if already known or full.

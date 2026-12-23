@@ -1,0 +1,81 @@
+event: status
+data: {"tool": "area_state"}
+
+event: text
+data: {"t": "Je regarde."}
+
+event: discard
+data: {}
+
+event: status
+data: {"tool": "incidents"}
+
+event: text
+data: {"t": "Oui, avec quelque"}
+
+event: text
+data: {"t": "s problèmes : **3"}
+
+event: text
+data: {"t": "43 des 390 répéte"}
+
+event: text
+data: {"t": "urs suivis** sont"}
+
+event: text
+data: {"t": " en service à l’h"}
+
+event: text
+data: {"t": "eure actuelle.\n\nD"}
+
+event: text
+data: {"t": "eux pannes compte"}
+
+event: text
+data: {"t": "nt près de chez v"}
+
+event: text
+data: {"t": "ous :\n- [[f66fffb"}
+
+event: text
+data: {"t": "8]] semble en pan"}
+
+event: text
+data: {"t": "ne depuis 6 h et "}
+
+event: text
+data: {"t": "coupe 3 répéteurs"}
+
+event: text
+data: {"t": " ;\n- [[0eac7b61]]"}
+
+event: text
+data: {"t": " relaie normaleme"}
+
+event: text
+data: {"t": "nt mais son horlo"}
+
+event: text
+data: {"t": "ge dérive.\n\nPour "}
+
+event: text
+data: {"t": "vérifier votre ra"}
+
+event: text
+data: {"t": "dio, tapez `get r"}
+
+event: text
+data: {"t": "adio` dans sa con"}
+
+event: text
+data: {"t": "sole."}
+
+event: sources
+data: {"items": [{"href": "#incidents", "label": "incidents"}, {"href": "#node=f66fffb8e3658e68219b79fb00de24867975c9a322a07329d48f52cf9d694df8", "label": "BE-BRU-Dillens"}, {"href": "privacy.html#assistant", "label": "Confidentialité"}]}
+
+event: actions
+data: {"items": [{"do": "relay", "ref": "f66fffb8"}, {"do": "node"}]}
+
+event: done
+data: {"model": "exemple", "generated": 1797599700, "cached": false, "cut": false}
+

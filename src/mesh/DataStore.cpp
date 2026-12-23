@@ -195,7 +195,9 @@ bool DataStore::formatFileSystem() {
 #elif defined(RP2040_PLATFORM)
   return LittleFS.format();
 #elif defined(ESP32)
+  disableLoopWDT();   // BeMeshLink: erasing the partition takes longer than the watchdog allows
   bool fs_success = ((fs::SPIFFSFS *)_fs)->format();
+  enableLoopWDT();
   esp_err_t nvs_err = nvs_flash_erase(); // no need to reinit, will be done by reboot
   return fs_success && (nvs_err == ESP_OK);
 #else
@@ -212,8 +214,8 @@ bool DataStore::saveMainIdentity(const mesh::LocalIdentity &identity) {
 }
 
 void DataStore::loadPrefs(NodePrefs& prefs) {
-  if (_fs->exists("/prefs.json")) {
-    File file = openRead(_fs, "/prefs.json");
+  if (_fs->exists("/prefs.json") || _fs->exists("/prefs.json.new")) {   // BeMeshLink: atomic save
+    File file = openReadCommitted(_fs, "/prefs.json");
     if (file) {
       prefs.loadSerial(file);   // new Serial prefs
       file.close();
@@ -269,10 +271,11 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs) {
 }
 
 bool DataStore::savePrefs(NodePrefs& _prefs) {
-  File file = openWrite(_fs, "/prefs.json");
+  File file = openWriteNew(_fs, "/prefs.json");   // BeMeshLink: a reset mid-write kept half a file
   if (file) {
     bool success = _prefs.saveSerial(file);
     file.close();
+    commitNew(_fs, "/prefs.json", success);
     return success;
   }
   return false;

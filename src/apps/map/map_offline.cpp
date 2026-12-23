@@ -215,7 +215,7 @@ void remove_cb(lv_event_t*) {
   char t[48];
   snprintf(t, sizeof t, "Supprimer %s ?", g_regions[g_sel].name);
   ui::confirm(t, "Les cartes de cette zone seront effacées de la carte SD. Les zones voisines peuvent perdre leurs bords.",
-              "Supprimer", remove_confirmed, nullptr);
+              "Supprimer", remove_confirmed, nullptr, true);
 }
 
 void retry_sd_cb(lv_event_t*) {
@@ -297,10 +297,10 @@ void build_list(lv_obj_t* col) {
     int zmin, zmax;
     char detail[64], value[24];
     bool done = downloaded(r, zmin, zmax);
-    static const char* depth[] = {"Vue d'ensemble", "Jusqu'aux routes", "Jusqu'aux rues"};
+    static const char* depth[] = {"Vue d’ensemble", "Jusqu’aux routes", "Jusqu’aux rues"};
     int lz, hz, best = level_range(r, 2, lz, hz) ? 2 : level_range(r, 1, lz, hz) ? 1 : 0;
     bool mine = p.active && !strcmp(p.id, r.id);
-    if (done) snprintf(detail, sizeof detail, "Sur la carte SD · %s", zmax >= 16 ? "rues" : zmax >= 14 ? "routes" : "vue d'ensemble");
+    if (done) snprintf(detail, sizeof detail, "Sur la carte SD · %s", zmax >= 16 ? "rues" : zmax >= 14 ? "routes" : "vue d’ensemble");
     else if (i == 0) snprintf(detail, sizeof detail, "%d km autour de vous", (int)AROUND_KM);
     else snprintf(detail, sizeof detail, "%s", depth[best]);
     if (mine) snprintf(value, sizeof value, p.paused ? "En pause" : "En cours");
@@ -323,7 +323,7 @@ void build_list(lv_obj_t* col) {
 
 void build_detail(lv_obj_t* col, lv_obj_t* panel) {
   const Region& r = g_regions[g_sel];
-  static const char* names[] = {"Vue d'ensemble", "Routes", "Rues"};
+  static const char* names[] = {"Vue d’ensemble", "Routes", "Rues"};
   static const char* what[] = {"Villes et grands axes", "Toutes les routes", "Rues et bâtiments"};
   int dz0, dz1;
   bool done = downloaded(r, dz0, dz1);

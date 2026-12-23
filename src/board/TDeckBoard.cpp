@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <driver/gpio.h>
 #include "TDeckBoard.h"
 
 uint32_t deviceOnline = 0x00;
@@ -6,6 +7,10 @@ uint32_t deviceOnline = 0x00;
 void TDeckBoard::begin() {
   
   ESP32Board::begin();
+
+  // BeMeshLink: power off holds the peripheral rail low through deep sleep (core/power_device.cpp).
+  gpio_deep_sleep_hold_dis();
+  gpio_hold_dis((gpio_num_t)PIN_PERF_POWERON);
   
   // Enable peripheral power
   pinMode(PIN_PERF_POWERON, OUTPUT);

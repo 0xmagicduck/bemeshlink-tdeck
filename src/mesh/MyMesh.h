@@ -215,6 +215,7 @@ private:
   // helpers, short-cuts
   void saveChannels() { _store->saveChannels(this); }
   void saveContacts();
+  void contactsDirty(uint32_t within_ms);   // BeMeshLink: lazy save
 
   DataStore* _store;
   NodePrefs _prefs;

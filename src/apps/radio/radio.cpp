@@ -1,5 +1,6 @@
-// Radio: field tools for people who run the mesh. A hub with the current radio settings and four
-// tools: live packet monitor, signal history and duty cycle, repeater link test, GPS.
+// Radio: field tools for people who run the mesh. A hub with the current radio settings and the
+// tools: packet monitor, signal history and duty cycle, repeater link test, GPS, and the field survey
+// of survey.cpp (scan, neighbours, 24 h channel, capture, report).
 // Packets are captured from boot (boot() subscribes), so the monitor has history when opened.
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,13 +8,17 @@
 #include <math.h>
 #include <time.h>
 #include <new>
+#include <initializer_list>
 #include "ui/ui.h"
 #include "core/mesh_api.h"
 #include "core/gps.h"
 #include "radio_core.h"
 #include "radio_mesh.h"
+#include "radio_ui.h"
+#include "apps/nodes/nodes_mesh.h"
 
 using radio::Frame;
+using namespace radioui;
 
 // ============================ data (lives across screens) ============================
 
@@ -43,6 +48,7 @@ static Store* g_st;
 static bool g_log_dirty;
 
 static void on_mesh(const mesh_api::Event& ev, void*) {
+  survey::on_event(ev);
   if (!g_st || ev.type != mesh_api::EV_RX_RAW || !ev.raw || ev.raw_len < 2) return;
   uint32_t now = radio::clock_ms();
   mesh_api::RadioStats r = mesh_api::radio();
@@ -68,14 +74,16 @@ static void on_mesh(const mesh_api::Event& ev, void*) {
 }
 
 // ---- repeater link test ----
-static constexpr int LT_N = 20;
+// A repeater only decrypts requests from clients in its access list, which a login fills: the test logs
+// in first (guest password, blank by default) and asks for the password when that fails.
+static constexpr int LT_N = 20, LT_N_FLOOD = 5, LT_GIVE_UP = 3;
 enum : uint8_t { LT_PENDING, LT_OK, LT_LOST };
 static struct {
   uint8_t key[32];
   char name[32];
   int8_t path_len;
-  bool active, running, waiting;
-  int sent, ok;
+  bool active, running, waiting, login, locked;
+  int sent, ok, total;
   uint8_t res[LT_N];
   uint32_t gen, sent_ms, next_ms, rtt_sum, rtt_last;
   float snr_there, snr_here;
@@ -83,6 +91,12 @@ static struct {
   radio::RepeaterStatus st;
 } g_lt;
 static bool g_lt_dirty;
+
+// The repeater does not answer us: stop transmitting and ask for a password.
+static void lt_lock() {
+  g_lt.running = g_lt.waiting = g_lt.login = false;
+  g_lt.locked = true;
+}
 
 static void lt_reply(bool ok, const uint8_t* data, int len, void* ctx) {
   if ((uintptr_t)ctx != g_lt.gen || !g_lt.waiting) return;   // a stopped or older test
@@ -102,29 +116,50 @@ static void lt_reply(bool ok, const uint8_t* data, int len, void* ctx) {
   } else {
     g_lt.res[i] = LT_LOST;
   }
-  if (g_lt.sent >= LT_N) g_lt.running = false;
+  // the login worked, so silence is the link, not the password: stop transmitting, keep the result
+  if (g_lt.sent >= g_lt.total || (!g_lt.ok && g_lt.sent >= LT_GIVE_UP)) g_lt.running = false;
   else g_lt.next_ms = now + 2500;
   g_lt_dirty = true;
 }
 
-static void lt_start(const mesh_api::Contact& c) {
+static void lt_login_done(bool ok, bool, bool, void* ctx) {
+  if ((uintptr_t)ctx != g_lt.gen || !g_lt.login) return;
+  g_lt.login = false;
+  if (ok) {
+    mesh_api::Contact c;   // the reply to a flooded login brings the path back
+    if (mesh_api::contact_find(g_lt.key, 32, c)) g_lt.path_len = c.path_len;
+    g_lt.total = g_lt.path_len < 0 ? LT_N_FLOOD : LT_N;   // without a path every request floods the mesh
+    g_lt.running = true;
+    g_lt.next_ms = radio::clock_ms() + 1000;
+  } else {
+    lt_lock();
+  }
+  g_lt_dirty = true;
+}
+
+static void lt_start(const mesh_api::Contact& c, const char* password) {
   memset(&g_lt.res, 0, sizeof g_lt.res);
   memcpy(g_lt.key, c.pub_key, 32);
   snprintf(g_lt.name, sizeof g_lt.name, "%s", c.name);
   g_lt.path_len = c.path_len;
+  g_lt.total = c.path_len < 0 ? LT_N_FLOOD : LT_N;
   g_lt.gen++;
-  g_lt.active = g_lt.running = true;
-  g_lt.waiting = g_lt.have_status = false;
+  g_lt.active = g_lt.login = true;
+  g_lt.running = g_lt.waiting = g_lt.have_status = g_lt.locked = false;
   g_lt.sent = g_lt.ok = 0;
   g_lt.rtt_sum = g_lt.rtt_last = 0;
-  g_lt.next_ms = radio::clock_ms();
   g_lt_dirty = true;
+  if (!nodes_mesh::login(g_lt.key, password, lt_login_done, (void*)(uintptr_t)g_lt.gen)) {
+    g_lt.login = false;
+    ui::toast("Connexion impossible pour l’instant, réessayez.", ui::Toast::Warn);
+  }
 }
 
 static void lt_stop() {
   g_lt.gen++;   // late replies are ignored
+  if (g_lt.login) nodes_mesh::login_cancel();
   if (g_lt.waiting && g_lt.sent > 0) g_lt.sent--;
-  g_lt.running = g_lt.waiting = false;
+  g_lt.running = g_lt.waiting = g_lt.login = false;
   g_lt_dirty = true;
 }
 
@@ -138,9 +173,23 @@ static void lt_tick() {
     lt_reply(false, nullptr, 0, (void*)(uintptr_t)g_lt.gen);   // not sent: count it as lost
 }
 
+namespace radioui {
+bool link_result(LinkResult& o) {
+  int done = g_lt.sent - (g_lt.waiting ? 1 : 0);
+  if (!g_lt.active || done <= 0) return false;
+  o = {g_lt.name, done, g_lt.ok};
+  return true;
+}
+uint32_t frames_heard() { return g_heard; }
+}  // namespace radioui
+
+float radio::tx_duty_pct() { return g_st ? g_st->hist.tx_duty_pct(radio::clock_ms()) : 0; }
+
 // ============================ formatting helpers ============================
 
-static char* dec(char* b, size_t n, double v, int d) { return radio::fmt_dec(b, n, v, d); }
+namespace radioui {
+char* dec(char* b, size_t n, double v, int d) { return radio::fmt_dec(b, n, v, d); }
+}
 
 static void fmt_clock(char* b, size_t n, uint32_t epoch) {
   time_t t = epoch;
@@ -155,8 +204,8 @@ static void fmt_when(char* b, size_t n, const Entry& e) {
   else snprintf(b, n, "-%us", (unsigned)((radio::clock_ms() - e.ms) / 1000));
 }
 
-static void fmt_ago(char* b, size_t n, uint32_t s) {
-  if (s < 2) snprintf(b, n, "à l'instant");
+void radioui::fmt_ago(char* b, size_t n, uint32_t s) {
+  if (s < 2) snprintf(b, n, "à l’instant");
   else if (s < 60) snprintf(b, n, "il y a %u s", (unsigned)s);
   else if (s < 3600) snprintf(b, n, "il y a %u min", (unsigned)(s / 60));
   else if (s < 86400) snprintf(b, n, "il y a %u h", (unsigned)(s / 3600));
@@ -181,15 +230,29 @@ static lv_color_t type_color(int t) {
   }
 }
 
-static lv_color_t snr_color(float snr) {
+lv_color_t radioui::snr_color(float snr) {
   return snr >= 0 ? ui::color::text : snr >= -7 ? ui::color::warn : ui::color::danger;
 }
 
-// Name of the contact whose key starts with these hash bytes, or nullptr.
-static bool hash_name(const uint8_t* h, int n, char* out, size_t len) {
-  mesh_api::Contact c;
-  if (!mesh_api::contact_find(h, n, c)) return false;
-  snprintf(out, len, "%s", c.name);
+bool radioui::hash_name(const uint8_t* h, int n, bool relay, char* out, size_t len) {
+  mesh_api::SelfInfo me = mesh_api::self();
+  mesh_api::Contact c, best;
+  int found = 0;
+  float best_d = 0;
+  for (int i = 0; i < mesh_api::contact_count(); i++) {
+    if (!mesh_api::contact_at(i, c) || memcmp(c.pub_key, h, n)) continue;
+    if (relay && c.type != mesh_api::TYPE_REPEATER && c.type != mesh_api::TYPE_ROOM) continue;
+    float d = 1e18f;   // unknown position: after every known one
+    if ((c.lat_e6 || c.lon_e6) && (me.lat != 0 || me.lon != 0)) {
+      float y = c.lat_e6 / 1e6f - (float)me.lat, x = (c.lon_e6 / 1e6f - (float)me.lon) * 0.63f;   // cos(50.8 deg)
+      d = x * x + y * y;
+    }
+    if (!found || d < best_d) { best = c; best_d = d; }
+    found++;
+  }
+  if (!found) return false;
+  if (found > 1) snprintf(out, len, "%s (1/%d)", best.name, found);
+  else snprintf(out, len, "%s", best.name);
   return true;
 }
 
@@ -202,7 +265,7 @@ static void hex(char* b, size_t n, const uint8_t* p, int len) {
 // ============================ local widgets ============================
 // shortcut: built here until the shared kit (ui.h) offers tiles, chips and key/value lines.
 
-static lv_obj_t* plain(lv_obj_t* parent) {
+lv_obj_t* radioui::plain(lv_obj_t* parent) {
   lv_obj_t* o = lv_obj_create(parent);
   lv_obj_remove_style_all(o);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -210,7 +273,7 @@ static lv_obj_t* plain(lv_obj_t* parent) {
   return o;
 }
 
-static lv_obj_t* text(lv_obj_t* parent, const char* s, const lv_font_t* f, lv_color_t c) {
+lv_obj_t* radioui::text(lv_obj_t* parent, const char* s, const lv_font_t* f, lv_color_t c) {
   lv_obj_t* l = lv_label_create(parent);
   lv_label_set_text(l, s);
   lv_obj_set_style_text_font(l, f, 0);
@@ -219,7 +282,7 @@ static lv_obj_t* text(lv_obj_t* parent, const char* s, const lv_font_t* f, lv_co
 }
 
 // Joins the focus group; the list scrolls to keep it visible (LVGL does not by default).
-static lv_obj_t* focusable(lv_obj_t* o) {
+lv_obj_t* radioui::focusable(lv_obj_t* o) {
   lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
   if (lv_obj_get_group(o) != ui::group()) lv_group_add_obj(ui::group(), o);
   return o;
@@ -239,7 +302,7 @@ static void focus_style(lv_obj_t* o) {
   lv_obj_set_style_bg_color(o, ui::color::surface2, LV_STATE_PRESSED);
 }
 
-static lv_obj_t* box(lv_obj_t* parent, bool scrolls) {
+lv_obj_t* radioui::box(lv_obj_t* parent, bool scrolls) {
   lv_obj_t* c = plain(parent);
   lv_obj_set_size(c, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
@@ -266,7 +329,7 @@ static lv_obj_t* vstack(lv_obj_t* parent, int gap) {
   return o;
 }
 
-static lv_obj_t* hstack(lv_obj_t* parent, int gap) {
+lv_obj_t* radioui::hstack(lv_obj_t* parent, int gap) {
   lv_obj_t* o = plain(parent);
   lv_obj_set_size(o, lv_pct(100), LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
@@ -298,7 +361,7 @@ static lv_obj_t* metric(lv_obj_t* parent, const char* caption, lv_obj_t** value_
   return m;
 }
 
-static lv_obj_t* chip(lv_obj_t* parent, const char* label, lv_event_cb_t cb) {
+lv_obj_t* radioui::chip(lv_obj_t* parent, const char* label, lv_event_cb_t cb) {
   lv_obj_t* b = lv_button_create(parent);
   lv_obj_remove_style_all(b);
   lv_obj_set_size(b, LV_SIZE_CONTENT, 28);
@@ -316,7 +379,7 @@ static lv_obj_t* chip(lv_obj_t* parent, const char* label, lv_event_cb_t cb) {
   return b;
 }
 
-static lv_obj_t* scroll_col(lv_obj_t* root, int pad, int gap) {
+lv_obj_t* radioui::scroll_col(lv_obj_t* root, int pad, int gap) {
   lv_obj_t* c = ui::column(root);
   lv_obj_set_style_pad_all(c, pad, 0);
   lv_obj_set_style_pad_row(c, gap, 0);
@@ -325,7 +388,6 @@ static lv_obj_t* scroll_col(lv_obj_t* root, int pad, int gap) {
 
 // ============================ pages ============================
 
-enum Page { P_HUB, P_PACKETS, P_FILTER, P_DETAIL, P_SIGNAL, P_PICK, P_LINK, P_GPS };
 static Page g_page, g_entry;
 static lv_obj_t* g_root;
 static lv_timer_t* g_timer;
@@ -333,26 +395,37 @@ static int g_hub_focus;
 
 // Widgets of the page on screen; all reset to null on every page change.
 static struct W {
-  lv_obj_t *t_val[4], *t_det[4];             // hub tiles
+  lv_obj_t* tool[P_QR + 1];                  // hub rows, by page
+  lv_obj_t* capture;
   lv_obj_t *list, *pause, *pause_l, *filter_l, *status;
   lv_obj_t *rssi, *snr, *noise, *ppm, *busy, *busy_bar, *duty, *duty_bar, *counts;
   lv_chart_series_t *s_rssi, *s_snr;
   lv_obj_t *chart, *chart_empty;
-  lv_obj_t *lt_score, *lt_pct, *lt_cells[LT_N], *lt_rtt, *lt_there, *lt_here, *lt_foot, *lt_btn_l, *lt_state, *lt_facts, *lt_batt, *lt_noise, *lt_up;
+  lv_obj_t *pw, *lt_score, *lt_pct, *lt_cells[LT_N], *lt_rtt, *lt_there, *lt_here, *lt_foot, *lt_btn_l, *lt_state, *lt_facts, *lt_batt, *lt_noise, *lt_up;
   lv_obj_t *g_rose, *g_needle, *g_btn, *g_course, *g_course_dir, *g_lat, *g_lon, *g_alt, *g_speed, *g_sats, *g_time, *g_hint;
 } w;
-
-static void go(Page p);
 
 static void refresh();
 
 // ---------------- hub ----------------
+static const struct Tool { Page page; const char* icon; const char* name; } kTools[] = {
+    {P_SCAN, ui::icon::TOWER, "Qui m’entend"},  {P_PACKETS, LV_SYMBOL_LIST, "Paquets"},
+    {P_SIGNAL, LV_SYMBOL_AUDIO, "Signal"},      {P_NEIGH, ui::icon::USERS, "Voisins"},
+    {P_DAY, ui::icon::CHART, "Canal 24 h"},     {P_PICK, LV_SYMBOL_REFRESH, "Test de lien"},
+    {P_REPORT, ui::icon::FLAG, "Rapport"},      {P_GPS, LV_SYMBOL_GPS, "GPS"},
+};
+
 static void tile_cb(lv_event_t* e) {
-  static const Page target[] = {P_PACKETS, P_SIGNAL, P_PICK, P_GPS};
-  int i = (int)(intptr_t)lv_event_get_user_data(e);
-  g_hub_focus = i;
-  if (i == 2 && g_lt.active) go(P_LINK);
-  else go(target[i]);
+  Page p = (Page)(intptr_t)lv_event_get_user_data(e);
+  g_hub_focus = p;
+  go(p == P_PICK && g_lt.active ? P_LINK : p);
+}
+
+static void capture_cb(lv_event_t* e) {
+  lv_obj_t* sw = (lv_obj_t*)lv_event_get_target(e);
+  survey::set_capture(lv_obj_has_state(sw, LV_STATE_CHECKED));
+  if (!survey::capturing()) lv_obj_remove_state(sw, LV_STATE_CHECKED);
+  g_hub_focus = -1;
 }
 
 static void build_hub() {
@@ -363,60 +436,42 @@ static void build_hub() {
   else snprintf(b, sizeof b, "Hors sous-bande UE");
   lv_obj_t* h = ui::header(g_root, "Radio", b);
   if (!band) lv_obj_set_style_text_color(lv_obj_get_child(h, -1), ui::color::warn, 0);
-  lv_obj_t* col = scroll_col(g_root, 6, 6);
+  lv_obj_t* col = ui::column(g_root);
 
   // Current settings, read-only here (Réglages edits them).
-  lv_obj_t* card = box(col, false);
-  lv_obj_set_style_pad_ver(card, 5, 0);
-  lv_obj_t* top = hstack(card, 8);
-  lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_t* fq = hstack(top, 4);
-  lv_obj_set_width(fq, LV_SIZE_CONTENT);
-  lv_obj_set_flex_align(fq, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-  text(fq, dec(f, sizeof f, r.freq_mhz, 3), ui::font_title, ui::color::text);
-  lv_obj_set_style_pad_bottom(text(fq, "MHz", ui::font_small, ui::color::text_dim), 2, 0);
-  snprintf(b, sizeof b, "SF%u · %s kHz · 4/%u · %d dBm", r.sf, dec(bw, sizeof bw, r.bw_khz, r.bw_khz == (int)r.bw_khz ? 0 : 1),
-           r.cr, r.tx_power_dbm);
-  text(top, b, ui::font_small, ui::color::text_dim);
+  snprintf(b, sizeof b, "%s MHz · SF%u · %s kHz · 4/%u · %d dBm", dec(f, sizeof f, r.freq_mhz, 3), r.sf,
+           dec(bw, sizeof bw, r.bw_khz, r.bw_khz == (int)r.bw_khz ? 0 : 1), r.cr, r.tx_power_dbm);
+  lv_obj_set_style_pad_hor(text(col, b, ui::font_small, ui::color::text_dim), 8, 0);
 
-  lv_obj_t* grid = plain(col);
-  lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_style_pad_gap(grid, 6, 0);
-  static const char* const names[] = {"Paquets", "Signal", "Test de lien", "GPS"};
-  static const char* const icons[] = {LV_SYMBOL_LIST, LV_SYMBOL_AUDIO, LV_SYMBOL_REFRESH, LV_SYMBOL_GPS};
   lv_obj_t* focus = nullptr;
-  for (int i = 0; i < 4; i++) {
-    lv_obj_t* t = plain(grid);
-    lv_obj_set_size(t, 151, 62);
-    lv_obj_set_style_radius(t, 10, 0);
-    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(t, ui::color::surface, 0);
-    lv_obj_set_style_pad_hor(t, 10, 0);
-    lv_obj_set_style_pad_ver(t, 7, 0);
-    focus_style(t);
-    lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(t, tile_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
-    focusable(t);
-    if (i == g_hub_focus) focus = t;
-    snprintf(b, sizeof b, "%s  %s", icons[i], names[i]);
-    lv_obj_t* cap = text(t, b, ui::font_small, ui::color::text_dim);
-    lv_obj_align(cap, LV_ALIGN_TOP_LEFT, 0, 0);
-    w.t_val[i] = text(t, "", ui::font_title, ui::color::text);
-    lv_obj_align(w.t_val[i], LV_ALIGN_LEFT_MID, 0, 2);
-    w.t_det[i] = one_line(text(t, "", ui::font_small, ui::color::text_faint));
-    lv_obj_set_width(w.t_det[i], lv_pct(100));
-    lv_obj_align(w.t_det[i], LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  for (auto& t : kTools) {
+    w.tool[t.page] = focusable(ui::row(col, t.icon, t.name, " ", " ", tile_cb, (void*)(intptr_t)t.page));
+    if (t.page == g_hub_focus) focus = w.tool[t.page];
+    if (t.page == P_PACKETS) {
+      w.capture = ui::row_switch(col, LV_SYMBOL_SD_CARD, "Capture sur carte SD", " ", survey::capturing(), capture_cb, nullptr);
+      if (g_hub_focus < 0) focus = lv_obj_get_parent(w.capture);
+    }
   }
   if (focus) lv_group_focus_obj(focus);
 }
 
+static void hub_row(Page p, const char* value, const char* detail) {
+  ui::row_set_value(w.tool[p], value);
+  ui::row_set_detail(w.tool[p], detail);
+}
+
 static void refresh_hub() {
-  char b[64], v[24], x[16];
+  char b[96], v[24], x[16];
   uint32_t now = radio::clock_ms();
+  for (Page p : {P_SCAN, P_NEIGH, P_DAY, P_REPORT}) {
+    survey::summary(p, v, sizeof v, b, sizeof b);
+    hub_row(p, v, b);
+  }
+  survey::summary(P_PACKETS, v, sizeof v, b, sizeof b);
+  ui::row_set_detail(lv_obj_get_parent(w.capture), b);
+  if (!survey::capturing()) lv_obj_remove_state(w.capture, LV_STATE_CHECKED);   // stopped on a write error
   // packets
   radio::fmt_int(v, sizeof v, g_heard);
-  lv_label_set_text(w.t_val[0], v);
   if (g_paused) snprintf(b, sizeof b, "En pause");
   else if (!g_heard) snprintf(b, sizeof b, "En écoute");
   else {
@@ -424,49 +479,36 @@ static void refresh_hub() {
     fmt_ago(ago, sizeof ago, (now - g_last_ms) / 1000);
     snprintf(b, sizeof b, "%s %s", g_last_type == 0xFF ? "Illisible" : radio::type_name(g_last_type), ago);
   }
-  lv_label_set_text(w.t_det[0], b);
+  hub_row(P_PACKETS, v, b);
   // signal
+  v[0] = 0;
   if (g_heard) {
-    snprintf(b, sizeof b, "%s dBm", dec(v, sizeof v, g_last_rssi, 0));
-    lv_label_set_text(w.t_val[1], b);
+    snprintf(v, sizeof v, "%s dBm", dec(x, sizeof x, g_last_rssi, 0));
     snprintf(b, sizeof b, "SNR %s dB · %d/min", dec(x, sizeof x, g_last_snr, 1), g_st->hist.packets_last_minute(now));
   } else {
-    lv_label_set_text(w.t_val[1], "-");
     snprintf(b, sizeof b, "Rien reçu");
   }
-  lv_label_set_text(w.t_det[1], b);
+  hub_row(P_SIGNAL, v, b);
   // link test
   int done = g_lt.sent - (g_lt.waiting ? 1 : 0);
-  if (g_lt.active) {
-    snprintf(b, sizeof b, "%d/%d", g_lt.ok, done);
-    lv_label_set_text(w.t_val[2], done ? b : "-");
-    lv_label_set_text(w.t_det[2], g_lt.name);
-  } else {
-    lv_label_set_text(w.t_val[2], "-");
-    lv_label_set_text(w.t_det[2], "Choisir un répéteur");
-  }
+  v[0] = 0;
+  if (g_lt.active && done) snprintf(v, sizeof v, "%d/%d", g_lt.ok, done);
+  hub_row(P_PICK, v, g_lt.active ? g_lt.name : "Choisir un répéteur");
   // gps
   gps::Fix fx = gps::fix();
-  lv_obj_set_style_text_color(w.t_val[3], ui::color::text, 0);
-  if (!gps::present()) {
-    lv_label_set_text(w.t_val[3], "Absent");
-    lv_label_set_text(w.t_det[3], "Aucun module détecté");
-  } else if (!gps::enabled()) {
-    lv_label_set_text(w.t_val[3], "Éteint");
-    lv_label_set_text(w.t_det[3], "Ouvrir pour l'allumer");
-  } else if (!fx.valid) {
-    lv_label_set_text(w.t_val[3], "Recherche");
+  v[0] = 0;
+  if (!gps::present()) snprintf(b, sizeof b, "Aucun module détecté");
+  else if (!gps::enabled()) snprintf(b, sizeof b, "Éteint, ouvrir pour l’allumer");
+  else if (!fx.valid) {
     int s = radio::gps_sats_in_view();
-    if (s >= 0) snprintf(b, sizeof b, "%d satellite%s en vue", s, s > 1 ? "s" : "");
-    else snprintf(b, sizeof b, "Placez-vous à ciel ouvert");
-    lv_label_set_text(w.t_det[3], b);
+    if (s >= 0) snprintf(b, sizeof b, "Recherche : %d satellite%s en vue", s, s > 1 ? "s" : "");
+    else snprintf(b, sizeof b, "Recherche, placez-vous à ciel ouvert");
   } else {
-    snprintf(b, sizeof b, "%u sat.", fx.sats);
-    lv_label_set_text(w.t_val[3], b);
+    snprintf(v, sizeof v, "%u sat.", fx.sats);
     char la[16], lo[16];
     snprintf(b, sizeof b, "%s, %s", dec(la, sizeof la, fx.lat, 4), dec(lo, sizeof lo, fx.lon, 4));
-    lv_label_set_text(w.t_det[3], b);
   }
+  hub_row(P_GPS, v, b);
 }
 
 // ---------------- packet monitor ----------------
@@ -489,10 +531,10 @@ static void filter_cb(lv_event_t*) { go(P_FILTER); }
 static constexpr int LIST_MAX = 24;
 static lv_style_t* row_style() {
   static lv_style_t st[3];
-  static bool init;
-  if (!init) {
-    init = true;
-    for (auto& s : st) lv_style_init(&s);
+  static int themed = -1;
+  if (themed != ui::theme::generation()) {
+    themed = ui::theme::generation();
+    for (auto& s : st) lv_style_reset(&s);
     lv_style_set_width(&st[0], lv_pct(100));
     lv_style_set_height(&st[0], 28);
     lv_style_set_pad_hor(&st[0], 8);
@@ -566,9 +608,9 @@ static void fill_list() {
                       "Rien de ce type parmi les derniers paquets. Changez de filtre pour tout voir.");
     } else {
       char hint[120], f[16];
-      snprintf(hint, sizeof hint, "La radio écoute sur %s MHz. Les trames s'afficheront ici dès leur arrivée.",
+      snprintf(hint, sizeof hint, "La radio écoute sur %s MHz. Les trames s’afficheront ici dès leur arrivée.",
                dec(f, sizeof f, mesh_api::radio().freq_mhz, 3));
-      ui::empty_state(w.list, LV_SYMBOL_AUDIO, g_paused ? "En pause" : "Aucun paquet pour l'instant", hint);
+      ui::empty_state(w.list, LV_SYMBOL_AUDIO, g_paused ? "En pause" : "Aucun paquet pour l’instant", hint);
     }
   }
   g_log_dirty = false;
@@ -658,7 +700,7 @@ static void build_detail() {
       }
     } else if ((f.type <= radio::PT_TXT_MSG || f.type == radio::PT_PATH) && f.payload_len >= 2) {
       char a[40] = "", c[40] = "";
-      bool na = hash_name(f.payload + 1, 1, a, sizeof a), nc = hash_name(f.payload, 1, c, sizeof c);
+      bool na = hash_name(f.payload + 1, 1, false, a, sizeof a), nc = hash_name(f.payload, 1, false, c, sizeof c);
       snprintf(b, sizeof b, "%02X%s%s → %02X%s%s", f.payload[1], na ? " " : "", a, f.payload[0], nc ? " " : "", c);
       kv(card, "De → à", b);
     } else if ((f.type == radio::PT_GRP_TXT || f.type == radio::PT_GRP_DATA) && f.payload_len >= 1) {
@@ -669,7 +711,7 @@ static void build_detail() {
     if (f.transport) snprintf(b + strlen(b), sizeof b - strlen(b), " · zone %04X", f.codes[0]);
     kv(card, "Route", b);
     if (f.hops) snprintf(b, sizeof b, "%u", f.hops);
-    else snprintf(b, sizeof b, radio::is_flood(f.route) ? "Aucun, entendu de l'émetteur" : "Aucun");
+    else snprintf(b, sizeof b, radio::is_flood(f.route) ? "Aucun, entendu de l’émetteur" : "Aucun");
     kv(card, "Sauts", b);
     snprintf(b, sizeof b, "%u octets · charge utile %d", e.len, f.payload_len);
     kv(card, "Taille", b);
@@ -708,8 +750,8 @@ static void build_detail() {
       hex(x, sizeof x, hsh, f.hash_size);
       lv_obj_t* hl = text(hr, x, ui::font_mono, ui::color::text_dim);
       lv_obj_set_width(hl, 8 * 2 * f.hash_size + 4);
-      char nm[40];
-      bool known = hash_name(hsh, f.hash_size, nm, sizeof nm);
+      char nm[48];
+      bool known = hash_name(hsh, f.hash_size, true, nm, sizeof nm);
       lv_obj_t* nl = one_line(text(hr, known ? nm : "Inconnu", ui::font_body, known ? ui::color::text : ui::color::text_faint));
       lv_obj_set_flex_grow(nl, 1);
     }
@@ -782,7 +824,7 @@ static void build_signal() {
   lv_obj_set_style_pad_all(w.chart, 0, 0);
   lv_obj_set_style_line_color(w.chart, ui::color::surface2, LV_PART_MAIN);
   lv_obj_set_style_line_width(w.chart, 2, LV_PART_ITEMS);
-  lv_obj_set_style_size(w.chart, 0, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_size(w.chart, 3, 3, LV_PART_INDICATOR);   // a lone packet has no line to show it
   lv_chart_set_type(w.chart, LV_CHART_TYPE_LINE);
   lv_chart_set_div_line_count(w.chart, 4, 0);
   lv_chart_set_point_count(w.chart, radio::History::BUCKETS);
@@ -853,10 +895,12 @@ static void small_metric(lv_obj_t* parent, const char* caption, lv_obj_t** value
   text(m, caption, ui::font_small, ui::color::text_faint);
 }
 static void pick_cb(lv_event_t* e) {
-  int i = (int)(intptr_t)lv_event_get_user_data(e);
-  mesh_api::Contact c;
-  if (!mesh_api::contact_at(i, c)) return;
-  lt_start(c);
+  uint32_t prefix = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+  uint8_t key[4];
+  memcpy(key, &prefix, 4);
+  mesh_api::Contact c;   // the contact table may have been reordered since the list was built
+  if (!mesh_api::contact_find(key, 4, c)) { ui::toast("Ce répéteur n’est plus dans vos contacts.", ui::Toast::Warn); return; }
+  lt_start(c, "");
   go(P_LINK);
 }
 
@@ -870,14 +914,16 @@ static void build_pick() {
       mesh_api::Contact c;
       if (!mesh_api::contact_at(i, c)) continue;
       if (c.type != (pass ? mesh_api::TYPE_ROOM : mesh_api::TYPE_REPEATER)) continue;
-      if (!n) ui::section(col, "Choisissez un répéteur à interroger");
+      if (!n) ui::section(col, "Le test se connecte au relais");
       char det[64], ago[24];
       const char* route = c.path_len < 0 ? "Chemin inconnu" : c.path_len == 0 ? "Direct" : nullptr;
       char hops[16];
       if (!route) { snprintf(hops, sizeof hops, c.path_len == 1 ? "1 saut" : "%d sauts", c.path_len); route = hops; }
       fmt_ago(ago, sizeof ago, now > c.last_heard ? now - c.last_heard : 0);
       snprintf(det, sizeof det, "%s · %s", route, ago);
-      focusable(ui::row(col, pass ? LV_SYMBOL_HOME : LV_SYMBOL_WIFI, c.name, det, nullptr, pick_cb, (void*)(intptr_t)i));
+      uint32_t prefix;
+      memcpy(&prefix, c.pub_key, 4);
+      focusable(ui::row(col, pass ? LV_SYMBOL_HOME : LV_SYMBOL_WIFI, c.name, det, nullptr, pick_cb, (void*)(uintptr_t)prefix));
       n++;
     }
   }
@@ -886,18 +932,48 @@ static void build_pick() {
                     "Les répéteurs apparaissent dans vos contacts dès que leur annonce est reçue.");
 }
 
+static void lt_again(const char* password) {
+  mesh_api::Contact c;
+  if (mesh_api::contact_find(g_lt.key, 32, c)) lt_start(c, password);
+  else ui::toast("Ce répéteur n’est plus dans vos contacts.", ui::Toast::Warn);
+  go(P_LINK);
+}
+
 static void restart_cb(lv_event_t*) {
-  if (g_lt.running) lt_stop();
-  else {
-    mesh_api::Contact c;
-    if (mesh_api::contact_find(g_lt.key, 32, c)) lt_start(c);
-    else ui::toast("Ce répéteur n'est plus dans vos contacts.", ui::Toast::Warn);
-  }
-  refresh();
+  if (g_lt.running || g_lt.login) { lt_stop(); refresh(); }
+  else lt_again("");
+}
+
+static void password_apply(void*) {
+  if (!w.pw) return;
+  char pw[16];
+  snprintf(pw, sizeof pw, "%s", lv_textarea_get_text(w.pw));
+  lt_again(pw);
+}
+
+// Rebuilding the page deletes the text field, which is still running this event: do it after.
+static void password_cb(lv_event_t*) {
+  if (lv_indev_active()) lv_indev_wait_release(lv_indev_active());   // else Enter clicks the next page too
+  lv_async_call(password_apply, nullptr);
 }
 
 static void build_link() {
   lv_obj_t* h = ui::header(g_root, g_lt.name);
+  if (g_lt.locked) {
+    lv_obj_t* p = ui::page(g_root);
+    text(p, "Connexion requise", ui::font_body_strong, ui::color::text);
+    lv_obj_t* why = text(p, "Le répéteur ne répond pas. Saisissez son mot de passe (vide s’il n’en a pas) ou rapprochez-vous.",
+                         ui::font_small, ui::color::text_dim);
+    lv_obj_set_width(why, lv_pct(100));
+    lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
+    w.pw = ui::textarea(p, "Mot de passe", true);
+    lv_textarea_set_password_mode(w.pw, true);
+    lv_textarea_set_max_length(w.pw, 15);
+    lv_obj_add_event_cb(w.pw, password_cb, LV_EVENT_READY, nullptr);
+    ui::button(p, "Se connecter", true, password_cb, nullptr);
+    lv_group_focus_obj(w.pw);
+    return;
+  }
   lv_obj_t* btn = chip(h, "", restart_cb);
   w.lt_btn_l = lv_obj_get_child(btn, 0);
   lv_obj_t* col = scroll_col(g_root, 8, 8);
@@ -937,6 +1013,8 @@ static void build_link() {
 }
 
 static void refresh_link() {
+  if (g_lt.locked != (w.pw != nullptr)) { go(P_LINK); return; }
+  if (g_lt.locked) { g_lt_dirty = false; return; }
   char b[128], v[16], x[16];
   int done = g_lt.sent - (g_lt.waiting ? 1 : 0);
   snprintf(b, sizeof b, "%d/%d", g_lt.ok, done);
@@ -973,12 +1051,19 @@ static void refresh_link() {
     fmt_uptime(b, sizeof b, g_lt.st.uptime_s);
     lv_label_set_text(w.lt_up, b);
   }
-  if (g_lt.path_len < 0) snprintf(b, sizeof b, "Chemin inconnu : chaque requête est diffusée sur tout le réseau.");
+  if (!g_lt.running && !g_lt.login && !g_lt.ok && g_lt.sent >= LT_GIVE_UP && g_lt.sent < g_lt.total)
+    snprintf(b, sizeof b, "Arrêté après %d requêtes sans réponse.", g_lt.sent);
+  else if (g_lt.path_len < 0) snprintf(b, sizeof b, "Chemin inconnu : chaque requête est diffusée partout, %d seulement.", g_lt.total);
   else if (g_lt.path_len > 0) snprintf(b, sizeof b, "Via %d relais : les SNR sont ceux du dernier saut.", g_lt.path_len);
-  else snprintf(b, sizeof b, "%d requêtes d'état, espacées de 2,5 s.", LT_N);
+  else snprintf(b, sizeof b, "%d requêtes d’état, espacées de 2,5 s.", g_lt.total);
   lv_label_set_text(w.lt_foot, b);
-  lv_label_set_text(w.lt_state, g_lt.running ? "réponses · en cours" : "réponses · terminé");
-  lv_label_set_text(w.lt_btn_l, g_lt.running ? "Arrêter" : "Relancer");
+  bool busy = g_lt.running || g_lt.login;
+  lv_label_set_text(w.lt_state, g_lt.login ? "connexion…" : g_lt.running ? "réponses · en cours" : "réponses · terminé");
+  lv_label_set_text(w.lt_btn_l, busy ? "Arrêter" : "Relancer");
+  for (int i = 0; i < LT_N; i++) {   // the login can learn a path and raise the total: show them again
+    if (i < g_lt.total) lv_obj_remove_flag(w.lt_cells[i], LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(w.lt_cells[i], LV_OBJ_FLAG_HIDDEN);
+  }
   g_lt_dirty = false;
 }
 
@@ -990,7 +1075,7 @@ static void gps_on_cb(lv_event_t*) {
 
 static void use_fix_cb(lv_event_t*) {
   gps::Fix fx = gps::fix();
-  if (!fx.valid) { ui::toast("Pas de position GPS pour l'instant.", ui::Toast::Warn); return; }
+  if (!fx.valid) { ui::toast("Pas de position GPS pour l’instant.", ui::Toast::Warn); return; }
   mesh_api::set_position(fx.lat, fx.lon);
   ui::toast("Position enregistrée. Elle partira avec votre prochaine annonce.", ui::Toast::Ok);
   refresh();
@@ -1072,9 +1157,10 @@ static void build_gps() {
 // The button says what it would do: announce the fix, or that it already is the advertised one.
 static void gps_button(bool valid, bool same) {
   bool primary = valid && !same;
-  lv_label_set_text(w.g_hint, !valid ? "En attente d'une position" : same ? "Position déjà annoncée" : "Annoncer cette position");
+  lv_label_set_text(w.g_hint, !valid ? "En attente d’une position" : same ? "Position déjà annoncée" : "Annoncer cette position");
   lv_obj_set_style_bg_color(w.g_btn, primary ? ui::color::accent : ui::color::surface2, 0);
-  lv_obj_set_style_text_color(w.g_hint, primary ? ui::color::on_accent : ui::color::text_dim, 0);
+  // on the button, not its label: the focused style then wins and stays readable on the accent
+  lv_obj_set_style_text_color(w.g_btn, primary ? ui::color::on_accent : ui::color::text_dim, 0);
   lv_obj_set_style_outline_color(w.g_btn, primary ? ui::color::text : ui::color::accent, LV_STATE_FOCUS_KEY);
 }
 
@@ -1133,7 +1219,7 @@ static void refresh_gps() {
     gps_needle(fx.course_deg);
   } else {
     lv_label_set_text(w.g_course, "-");
-    lv_label_set_text(w.g_course_dir, "à l'arrêt");
+    lv_label_set_text(w.g_course_dir, "à l’arrêt");
     lv_obj_add_flag(w.g_needle, LV_OBJ_FLAG_HIDDEN);
   }
   mesh_api::SelfInfo me = mesh_api::self();
@@ -1150,14 +1236,17 @@ static void refresh() {
     case P_SIGNAL: refresh_signal(); break;
     case P_LINK: refresh_link(); break;
     case P_GPS: refresh_gps(); break;
+    case P_SCAN: case P_NEIGH: case P_DAY: survey::refresh(g_page); break;
     default: break;
   }
 }
 
-static void go(Page p) {
-  if (g_page == P_LINK && p != P_LINK && g_lt.running) lt_stop();   // the test needs its screen
+void radioui::go(Page p) {
+  if (g_page == P_LINK && p != P_LINK && (g_lt.running || g_lt.login)) lt_stop();   // the test needs its screen
   g_page = p;
   memset(&w, 0, sizeof w);
+  survey::leave();
+  lv_group_remove_all_objs(ui::group());   // else deleting the focused one walks the focus through the rest
   lv_obj_clean(g_root);
   switch (p) {
     case P_HUB: build_hub(); break;
@@ -1168,6 +1257,7 @@ static void go(Page p) {
     case P_PICK: build_pick(); break;
     case P_LINK: build_link(); break;
     case P_GPS: build_gps(); break;
+    default: survey::build(p, g_root); break;
   }
   refresh();
 }
@@ -1187,12 +1277,15 @@ static void create(lv_obj_t* root) {
     g_page = g_entry = P_HUB;
     ui::header(root, "Radio");
     ui::empty_state(ui::column(root), LV_SYMBOL_WARNING, "Mémoire insuffisante",
-                    "Les outils radio n'ont pas pu démarrer. Redémarrez l'appareil.");
+                    "Les outils radio n’ont pas pu démarrer. Redémarrez l’appareil.");
     return;
   }
   const char* arg = ui::open_arg();
-  Page p = !strcmp(arg, "packets") ? P_PACKETS : !strcmp(arg, "signal") ? P_SIGNAL
-         : !strcmp(arg, "link") ? P_PICK : !strcmp(arg, "gps") ? P_GPS : P_HUB;
+  static const struct { const char* arg; Page page; } args[] = {
+      {"packets", P_PACKETS}, {"signal", P_SIGNAL}, {"link", P_PICK}, {"gps", P_GPS},
+      {"scan", P_SCAN}, {"neighbours", P_NEIGH}, {"day", P_DAY}, {"report", P_REPORT}};
+  Page p = P_HUB;
+  for (auto& a : args) if (!strcmp(arg, a.arg)) p = a.page;
   g_entry = p;
   g_page = P_HUB;
   go(p);
@@ -1200,7 +1293,8 @@ static void create(lv_obj_t* root) {
 }
 
 static void destroy() {
-  if (g_lt.running) lt_stop();
+  if (g_lt.running || g_lt.login) lt_stop();
+  survey::leave();
   if (g_timer) lv_timer_delete(g_timer);
   g_timer = nullptr;
   g_root = nullptr;
@@ -1212,6 +1306,8 @@ static bool on_back() {
   switch (g_page) {
     case P_FILTER: case P_DETAIL: go(P_PACKETS); break;
     case P_LINK: go(P_PICK); break;
+    case P_NEIGH_ONE: go(P_NEIGH); break;
+    case P_QR: go(P_REPORT); break;
     default: go(P_HUB); break;
   }
   return true;
@@ -1219,6 +1315,7 @@ static bool on_back() {
 
 static void boot() {
   g_st = new (std::nothrow) Store();
+  survey::boot();
   mesh_api::subscribe(on_mesh, nullptr);
 }
 
@@ -1227,6 +1324,7 @@ static void bg_loop() {
   // Sample tx airtime every pass so sends land in the minute they happened, even with no rx.
   if (g_st) g_st->hist.tx_total(radio::clock_ms(), radio::tx_airtime_total_ms());
   lt_tick();
+  survey::bg();
 }
 
 App app_radio = {"radio", "Radio", LV_SYMBOL_AUDIO, 0, create, destroy, on_back, boot, bg_loop, false};

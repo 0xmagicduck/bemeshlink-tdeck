@@ -139,6 +139,15 @@ int main() {
   assert(!strcmp(pv, "Marie : ligne 1 ligne 2"));
   make_preview(pv, sizeof pv, false, false, nullptr, "@[Tom] et @[Marie] ok");
   assert(!strcmp(pv, "@Tom et @Marie ok"));
+  {   // the list is ordered by our clock, a room post's preview names its author
+    uint8_t k[32] = {9};
+    Conv* room = add_dm(k, "Salon");
+    add_message(room, 0, 12, 1, 0, "Marie", "salut", 1797600000);
+    assert(room->last == 1797600000);
+    assert(!strcmp(room->preview, "Marie : salut"));
+    add_message(room, 0, 13, 1, 0, "Salon", "bienvenue");
+    assert(room->last == 13 && !strcmp(room->preview, "bienvenue"));
+  }
   puts("messages store ok");
   return 0;
 }

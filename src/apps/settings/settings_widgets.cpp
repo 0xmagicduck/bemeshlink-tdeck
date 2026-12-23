@@ -61,23 +61,7 @@ lv_obj_t* nav_row(lv_obj_t* list, const char* icon, const char* title, const cha
 }
 
 lv_obj_t* switch_row(lv_obj_t* list, const char* title, const char* detail, bool on, lv_event_cb_t cb) {
-  lv_obj_t* r = ui::row(list, nullptr, title, detail, nullptr, nullptr, nullptr);
-  lv_obj_t* sw = lv_switch_create(r);
-  lv_obj_set_size(sw, 36, 20);
-  lv_obj_set_style_bg_color(sw, ui::color::surface2, 0);
-  lv_obj_set_style_bg_color(sw, ui::color::accent, LV_PART_INDICATOR | LV_STATE_CHECKED);
-  lv_obj_set_style_bg_color(sw, ui::color::text, LV_PART_KNOB);
-  lv_obj_set_style_bg_color(sw, ui::color::on_accent, LV_PART_KNOB | LV_STATE_CHECKED);
-  if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
-  lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);   // the row owns the tap, so touch and trackball match
-  lv_obj_add_event_cb(r, [](lv_event_t* e) {
-    lv_obj_t* sw = lv_obj_get_child((lv_obj_t*)lv_event_get_current_target(e), -1);
-    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) lv_obj_remove_state(sw, LV_STATE_CHECKED);
-    else lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_send_event(sw, LV_EVENT_VALUE_CHANGED, nullptr);
-  }, LV_EVENT_CLICKED, nullptr);
-  if (cb) lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, nullptr);
-  return r;
+  return lv_obj_get_parent(ui::row_switch(list, nullptr, title, detail, on, cb, nullptr));
 }
 
 bool switch_on(lv_event_t* e) { return lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED); }
@@ -239,24 +223,6 @@ void focus_restore(lv_obj_t* obj) {
   lv_group_focus_obj(obj);
   lv_obj_add_state(obj, LV_STATE_FOCUS_KEY);   // the trackball user should see where they are
   lv_obj_scroll_to_view_recursive(obj, LV_ANIM_OFF);
-}
-
-void destructive_confirm() {
-  // ui::confirm has no destructive style yet: recolour its last button and put focus on "Annuler".
-  lv_obj_t* scrim = lv_obj_get_child(lv_layer_top(), -1);
-  if (!scrim) return;
-  static lv_obj_t* buttons[4];
-  static int n;
-  n = 0;
-  lv_obj_tree_walk(scrim, [](lv_obj_t* o, void*) {
-    if (lv_obj_check_type(o, &lv_button_class) && n < 4) buttons[n++] = o;
-    return LV_OBJ_TREE_WALK_NEXT;
-  }, nullptr);
-  if (n < 2) return;
-  lv_obj_t* yes = buttons[n - 1];
-  lv_obj_set_style_bg_color(yes, ui::color::danger, 0);
-  if (lv_obj_t* l = lv_obj_get_child(yes, 0)) lv_obj_set_style_text_color(l, ui::color::text, 0);
-  lv_group_focus_obj(buttons[0]);
 }
 
 static lv_obj_t* scroller(lv_obj_t* o) {

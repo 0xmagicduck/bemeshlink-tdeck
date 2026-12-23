@@ -110,6 +110,7 @@
 #define DIRECT_SEND_PERHOP_FACTOR       6.0f
 #define DIRECT_SEND_PERHOP_EXTRA_MILLIS 250
 #define LAZY_CONTACTS_WRITE_DELAY       5000
+#define HEARD_CONTACTS_WRITE_DELAY      30000   // BeMeshLink: adverts and paths, written rarely (flash wear)
 
 #define PUBLIC_GROUP_PSK                "izOH6cXN6mrJ5e26oRXNcg=="
 
@@ -290,6 +291,7 @@ uint8_t MyMesh::getExtraAckTransmitCount() const {
 }
 
 // BeMeshLink: tap every received frame for the on-device UI (wardrive, radio stats).
+void (*mesh_reboot_tap)();   // BeMeshLink: see mesh_bridge.h
 void (*mesh_rx_tap)(float snr, float rssi, const uint8_t raw[], int len) = nullptr;
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
@@ -394,7 +396,7 @@ void MyMesh::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
 
   if (_listener) _listener->onDiscoveredContact(contact, is_new, path_len, path);
 
-  if (!is_new) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY); // only schedule lazy write for contacts that are in contacts[]
+  if (!is_new) contactsDirty(HEARD_CONTACTS_WRITE_DELAY); // only schedule lazy write for contacts that are in contacts[]
 }
 
 void MyMesh::onContactPathUpdated(const ContactInfo &contact) {
@@ -402,7 +404,7 @@ void MyMesh::onContactPathUpdated(const ContactInfo &contact) {
   memcpy(&out_frame[1], contact.id.pub_key, PUB_KEY_SIZE);
   _serial->writeFrame(out_frame, 1 + PUB_KEY_SIZE); // NOTE: app may not be connected
 
-  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  contactsDirty(HEARD_CONTACTS_WRITE_DELAY);
 }
 
 ContactInfo*  MyMesh::processAck(const uint8_t *data) {
@@ -538,12 +540,17 @@ void MyMesh::onCLICommandRecv(const ContactInfo &from, mesh::Packet *pkt, uint32
   }
 }
 
+// BeMeshLink: who wrote the room post being delivered (queueMessage does not pass it to the listener).
+const uint8_t* mesh_signed_author = nullptr;
+
 void MyMesh::onSignedMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp,
                                  const uint8_t *sender_prefix, const char *text) {
   markConnectionActive(from);
   // from.sync_since change needs to be persisted
-  dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+  contactsDirty(HEARD_CONTACTS_WRITE_DELAY);
+  mesh_signed_author = sender_prefix;   // BeMeshLink
   queueMessage(from, TXT_TYPE_SIGNED_PLAIN, pkt, sender_timestamp, sender_prefix, 4, text);
+  mesh_signed_author = nullptr;   // BeMeshLink
 }
 
 void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint32_t timestamp,
@@ -1319,7 +1326,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     if (recipient) {
       recipient->out_path_len = OUT_PATH_UNKNOWN;
       // recipient->lastmod = ??   shouldn't be needed, app already has this version of contact
-      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+      contactsDirty(LAZY_CONTACTS_WRITE_DELAY);
       writeOKFrame();
     } else {
       writeErrFrame(ERR_CODE_NOT_FOUND); // unknown contact
@@ -1331,7 +1338,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     if (recipient) {
       updateContactFromFrame(*recipient, last_mod, cmd_frame, len);
       recipient->lastmod = last_mod;
-      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+      contactsDirty(LAZY_CONTACTS_WRITE_DELAY);
       writeOKFrame();
     } else {
       ContactInfo contact;
@@ -1339,7 +1346,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       contact.lastmod = last_mod;
       contact.sync_since = 0;
       if (addContact(contact)) {
-        dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+        contactsDirty(LAZY_CONTACTS_WRITE_DELAY);
         writeOKFrame();
       } else {
         writeErrFrame(ERR_CODE_TABLE_FULL);
@@ -1350,7 +1357,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     ContactInfo *recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
     if (recipient && removeContact(*recipient)) {
       _store->deleteBlobByKey(pub_key, PUB_KEY_SIZE);
-      dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+      contactsDirty(LAZY_CONTACTS_WRITE_DELAY);
       writeOKFrame();
     } else {
       writeErrFrame(ERR_CODE_NOT_FOUND); // not found, or unable to remove
@@ -1512,6 +1519,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     if (dirty_contacts_expiry) { // is there are pending dirty contacts write needed?
       saveContacts();
     }
+    if (mesh_reboot_tap) mesh_reboot_tap();   // BeMeshLink: the UI's pending saves
     board.reboot();
   } else if (cmd_frame[0] == CMD_GET_BATT_AND_STORAGE) {
     uint8_t reply[11];
@@ -2065,6 +2073,12 @@ static bool save_filter(const ContactInfo& c) {
   return c.type != ADV_TYPE_NONE;   // don't save the transient/anon entries
 }
 
+// BeMeshLink: a later change never postpones a pending write, or steady adverts starve it forever.
+void MyMesh::contactsDirty(uint32_t within_ms) {
+  unsigned long at = futureMillis(within_ms);
+  if (!dirty_contacts_expiry || (long)(at - dirty_contacts_expiry) < 0) dirty_contacts_expiry = at;
+}
+
 void MyMesh::saveContacts() {
   _store->saveContacts(this, save_filter);
 }
@@ -2102,11 +2116,13 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 
   if (strcmp(command, "reboot") == 0) {
+    if (mesh_reboot_tap) mesh_reboot_tap();   // BeMeshLink: contacts and the UI's pending saves
     board.reboot(); // doesn't return
     return true;
   }
 
   if (strcmp(command, "poweroff") == 0 || strcmp(command, "shutdown") == 0) {
+    if (mesh_reboot_tap) mesh_reboot_tap();   // BeMeshLink: contacts and the UI's pending saves
     board.powerOff(); // doesn't return
     return true;
   }
@@ -2563,6 +2579,7 @@ void MyMesh::checkCLIRescueCmd() {
       }
 
     } else if (strcmp(cli_command, "reboot") == 0) {
+      if (mesh_reboot_tap) mesh_reboot_tap();   // BeMeshLink: contacts and the UI's pending saves
       board.reboot();  // doesn't return
     } else {
       Serial.println("  Error: unknown command");

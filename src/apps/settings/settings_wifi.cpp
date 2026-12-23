@@ -87,7 +87,7 @@ static void fill_list(int n) {
     const char* detail = current ? (net::state() == net::State::Online ? "Connecté" : "Enregistré") : nullptr;
     lv_obj_t* r = ui::row(s_list, nullptr, a.ssid, detail, nullptr, join_cb, &a);
     if (current && net::state() == net::State::Online) {
-      lv_obj_t* mid = lv_obj_get_child(r, 0);
+      lv_obj_t* mid = lv_obj_get_child(r, 1);   // [0] is the icon
       lv_obj_set_style_text_color(lv_obj_get_child(mid, 1), ui::color::ok, 0);
     }
     if (a.secure) lock_icon(r);
@@ -154,8 +154,7 @@ static void forget_cb(lv_event_t*) {
     net::connect("", "");   // shortcut: net has no forget(); an empty SSID clears the saved pair
     ui::toast("Réseau oublié", ui::Toast::Ok);
     go(P_WIFI);
-  }, nullptr);
-  destructive_confirm();
+  }, nullptr, true);
 }
 
 void build_wifi() {
