@@ -25,6 +25,7 @@ void set_str(const char* key, const char* v) { prefs().putString(key, v); }
 void erase(const char* key) { prefs().remove(key); }
 
 void factory_reset() {
+  disableLoopWDT();   // the format takes long; the reboot below re-arms it
   prefs().clear();
   SPIFFS.format();
   nvs_flash_erase();
