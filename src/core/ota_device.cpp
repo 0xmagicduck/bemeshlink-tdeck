@@ -12,6 +12,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <ed_25519.h>
+#include <driver/gpio.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include "net.h"
@@ -62,7 +63,8 @@ static Error receive(HTTPClient& http, uint8_t digest[32]) {
   constexpr size_t CHUNK = 4096;
   uint8_t* buf = (uint8_t*)malloc(CHUNK);
   if (!buf) return Error::Flash;
-  WiFiClient* in = http.getStreamPtr();
+  WiFiClient* in = http.getStreamPtr();   // null when the connection already dropped
+  if (!in) { free(buf); return Error::Network; }
   SHA256 sha;
   Error e = Error::None;
   for (uint32_t last = millis(); g_done < g_job.size && e == Error::None;) {
@@ -207,6 +209,10 @@ extern "C" void initVariant() {
       const esp_partition_t* prev = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, s.previous);
       if (prev && esp_ota_set_boot_partition(prev) == ESP_OK) {
         settings::set_int(K_RES, (int)Outcome::RolledBack);
+        // Woken from power off, the peripheral rail is still held low and setup() has not released it;
+        // an older image never does, and would run with a dead screen and radio.
+        gpio_deep_sleep_hold_dis();
+        gpio_hold_dis((gpio_num_t)PIN_PERF_POWERON);
         esp_restart();
       }
       break;   // the previous image is gone or invalid: this one is all there is

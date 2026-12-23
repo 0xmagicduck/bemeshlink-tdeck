@@ -60,9 +60,10 @@ static void storage_recovery() {
   lv_obj_t* bar = ui::recovery_screen();
   hal::backlight(12);
   uint32_t shown = millis(), held = 0;
+  bool released = false;   // a press still down from waking the device (or in a bag) must not erase
   for (;;) {
-    if (digitalRead(PIN_USER_BTN) != LOW) held = 0;
-    else if (!held) held = millis() | 1;
+    if (digitalRead(PIN_USER_BTN) != LOW) held = 0, released = true;
+    else if (!held && released) held = millis() | 1;
     uint32_t ms = held ? millis() - held : 0;
     lv_bar_set_value(bar, ms >= 5000 ? 100 : ms / 50, LV_ANIM_OFF);
     lv_timer_handler();
