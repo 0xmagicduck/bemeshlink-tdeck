@@ -26,4 +26,6 @@ refuses the blank-password login (the link test's password screen) and leaves st
 
 The stand-ins hold a fixed Brussels scene (contacts, channels, GPS fix, Wi-Fi "Maison"). HTTP requests
 are answered from `sim/fixtures/<host>/<path>` (`.post` suffix for POST); anything missing returns 404.
+A missing `dir/<key>` falls back to `dir_item`; `net::stream` replays the `.post` fixture a few bytes at a
+time, and `BML_SIM_ASK=429:daily` makes it refuse instead.
 `mesh_api::sim_emit(event)` plays a mesh event to the listeners (declare it in your `*_sim.cpp`).
