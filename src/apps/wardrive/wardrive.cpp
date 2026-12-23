@@ -135,7 +135,7 @@ void heard_line(const wds::Result& r, char* out, size_t n) {
     for (int i = 0; i < r.n; i++) {
       if (used[i]) continue;
       bool dup = false;   // an echo and a discovery answer from the same repeater: show once
-      for (int j = 0; j < r.n && !dup; j++) dup = used[j] && !strcmp(r.heard[i].id, r.heard[j].id);
+      for (int j = 0; j < r.n && !dup; j++) dup = used[j] && wd::same_heard(r.heard[i], r.heard[j]);
       if (dup) { used[i] = true; continue; }
       if (best < 0 || (r.heard[i].has_snr && (!r.heard[best].has_snr || r.heard[i].snr > r.heard[best].snr))) best = i;
     }

@@ -84,10 +84,11 @@ static PendingStatus g_status[4];
 
 static bool on_response(const ContactInfo& contact, const uint8_t* data, uint8_t len) {
   for (auto& p : g_status) {
-    if (p.fn && len >= 4 && memcmp(p.key, contact.id.pub_key, 4) == 0 && memcmp(&p.tag, data, 4) == 0) {
+    // the reply starts with our request's tag: a late answer to an earlier request is not this one's
+    if (p.fn && len >= 4 && memcmp(p.key, contact.id.pub_key, 4) == 0 && memcmp(data, &p.tag, 4) == 0) {
       StatusFn fn = p.fn;
       p.fn = nullptr;
-      fn(true, data + 4, len > 4 ? len - 4 : 0, p.ctx);
+      fn(true, data + 4, len - 4, p.ctx);
       return true;
     }
   }
@@ -317,8 +318,7 @@ static bool request(const uint8_t key[32], uint8_t req_type, bool flood, StatusF
   c->out_path_len = saved;
   if (r == MSG_SEND_FAILED) return false;
   memcpy(slot->key, key, 4);
-  slot->tag = tag;
-  slot->fn = fn; slot->ctx = ctx;
+  slot->tag = tag; slot->fn = fn; slot->ctx = ctx;
   slot->until = millis() + est + 5000;
   return true;
 }

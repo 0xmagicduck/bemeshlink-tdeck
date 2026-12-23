@@ -91,13 +91,14 @@ static void request_page(int offset);
 
 static void on_page(const net::Response& r, void* ctx) {
   int offset = (int)(intptr_t)ctx, next = -1;
-  if (r.status != 200) {
+  int added = r.status == 200 ? parse_nodes(r.body.data(), r.body.size(), g_next + g_nnext, MAX_NODES - g_nnext, next) : -1;
+  if (added < 0) {   // keep the list and the cache we have
     g_loading = false;
     g_error = true;
+    g_dirty = true;
     g_fetched_ms = sys::millis();   // do not hammer the server: wait for the next period
     return;
   }
-  int added = parse_nodes(r.body.data(), r.body.size(), g_next + g_nnext, MAX_NODES - g_nnext, next);
   g_nnext += added;
   if (next > offset && next < MAX_NODES * 2 && g_nnext < MAX_NODES) {
     request_page(next);
