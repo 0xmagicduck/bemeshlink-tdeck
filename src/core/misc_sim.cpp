@@ -68,6 +68,13 @@ uint32_t free_heap() { return 182000; }
 uint32_t free_psram() { return 7400000; }
 const char* version() { return BML_VERSION; }
 const char* git_rev() { return BML_GIT_REV; }
+Diag diag() {
+  Diag d{};
+  d.reset_reason = 1;
+  d.uptime_s = sim_millis() / 1000;
+  d.heap_free = 182000; d.heap_min = 121000; d.psram_free = 7400000; d.psram_min = 6900000;
+  return d;
+}
 static std::string full(const char* p) { mkdir(SIM_DIR "/out", 0755); mkdir(SIM_DIR "/out/fs", 0755); return std::string(SIM_DIR "/out/fs") + p; }
 bool file_read(const char* p, void* buf, uint32_t max, uint32_t& len) {
   FILE* f = fopen(full(p).c_str(), "rb"); if (!f) return false;

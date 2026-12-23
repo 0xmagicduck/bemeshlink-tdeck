@@ -1,5 +1,8 @@
 #include <Arduino.h>
 #include <SPIFFS.h>
+#include <esp_core_dump.h>
+#include <esp_heap_caps.h>
+#include <esp_timer.h>
 #include "sys.h"
 
 namespace sys {
@@ -7,6 +10,26 @@ uint32_t millis() { return ::millis(); }
 uint32_t free_heap() { return ESP.getFreeHeap(); }
 uint32_t free_psram() { return ESP.getFreePsram(); }
 const char* version() { return BML_VERSION; }
+Diag diag() {
+  Diag d{};
+  d.reset_reason = (int)esp_reset_reason();
+  d.uptime_s = (uint32_t)(esp_timer_get_time() / 1000000);
+  d.heap_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  d.heap_min = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  d.psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  d.psram_min = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+  esp_core_dump_summary_t* s = (esp_core_dump_summary_t*)malloc(sizeof *s);
+  if (s && esp_core_dump_get_summary(s) == ESP_OK) {
+    d.crash = true;
+    snprintf(d.crash_task, sizeof d.crash_task, "%s", s->exc_task);
+    d.crash_pc = s->exc_pc;
+    d.crash_depth = s->exc_bt_info.depth < 16 ? s->exc_bt_info.depth : 16;
+    memcpy(d.crash_bt, s->exc_bt_info.bt, d.crash_depth * sizeof d.crash_bt[0]);
+    snprintf(d.crash_elf, sizeof d.crash_elf, "%s", (const char*)s->app_elf_sha256);
+  }
+  free(s);
+  return d;
+}
 const char* git_rev() { return BML_GIT_REV; }
 
 // A reset between file_write's remove and rename leaves only the complete side file: take it back.

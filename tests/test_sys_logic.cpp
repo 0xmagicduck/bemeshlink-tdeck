@@ -1,6 +1,7 @@
 // Pure platform decisions (core/sys_logic.h) and the power-off hook list (core/power.h).
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "core/power.h"
 #include "core/sys_logic.h"
 
@@ -20,6 +21,8 @@ int main() {
   assert(order == 12);
   for (int i = 0; i < 20; i++) power::at_off([] {});   // a full list drops, never overflows
   assert(power::g_off_n == 8);
+  assert(strcmp(reset_text(6), "Blocage (chien de garde)") == 0);
+  assert(strcmp(reset_text(42), "Cause inconnue") == 0);
   puts("sys logic ok");
   return 0;
 }

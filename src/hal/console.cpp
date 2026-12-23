@@ -5,6 +5,7 @@
 #include "ui/ui.h"
 #include "core/sys.h"
 #include "core/power.h"
+#include "core/sys_logic.h"
 #include "core/sound.h"
 
 extern uint32_t g_perf_us[12], g_perf_loops, g_perf_max_us;
@@ -64,6 +65,16 @@ static void run(char* cmd) {
                   power::battery_mv(), power::battery_percent(), power::charging(), power::on_usb(),
                   power::minutes_left(), power::eco(), power::screen_on(), (unsigned)getCpuFrequencyMhz(),
                   (int)esp_reset_reason(), millis() / 1000);
+  }
+  else if (!strcmp(cmd, "diag")) {
+    sys::Diag d = sys::diag();
+    Serial.printf("@@DIAG reset=%d (%s) up=%u heap=%u heap_min=%u psram=%u psram_min=%u\n", d.reset_reason,
+                  syslogic::reset_text(d.reset_reason), d.uptime_s, d.heap_free, d.heap_min, d.psram_free, d.psram_min);
+    if (d.crash) {
+      Serial.printf("@@CRASH task=%s pc=0x%08x elf=%s bt=", d.crash_task, d.crash_pc, d.crash_elf);
+      for (int i = 0; i < d.crash_depth; i++) Serial.printf(" 0x%08x", d.crash_bt[i]);
+      Serial.println();
+    }
   }
   else if (!strcmp(cmd, "sound") && arg) sound_hw::play(atoi(arg) ? sound::tone(atoi(arg)) : sound::jingle(), sound::volume());
   else if (!strcmp(cmd, "perf")) {
