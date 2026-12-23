@@ -929,8 +929,10 @@ static void build_console(lv_obj_t* root) {
 }
 
 // ---------------------------------------------------------------- discovered, not stored
+// Rows keep the key: a new advert can shift the ring while the screen is up.
+static uint8_t g_found_keys[FOUND_MAX][32];
 static void on_found_add(lv_event_t* e) {
-  found_add((int)(intptr_t)lv_event_get_user_data(e));
+  found_add((const uint8_t*)lv_event_get_user_data(e));
   go(found_count() ? V_FOUND : V_LIST);
 }
 
@@ -947,7 +949,8 @@ static void build_found(lv_obj_t* root) {
     const Contact& c = found_at(i);
     char detail[48];
     snprintf(detail, sizeof detail, "%s · %02x%02x %02x%02x", type_label(c.type), c.pub_key[0], c.pub_key[1], c.pub_key[2], c.pub_key[3]);
-    lv_obj_t* r = ui::row(col, LV_SYMBOL_PLUS, c.name, detail, "Ajouter", on_found_add, (void*)(intptr_t)i);
+    memcpy(g_found_keys[i], c.pub_key, 32);
+    lv_obj_t* r = ui::row(col, LV_SYMBOL_PLUS, c.name, detail, "Ajouter", on_found_add, g_found_keys[i]);
     if (!first) first = r;
   }
   kfocus(first);

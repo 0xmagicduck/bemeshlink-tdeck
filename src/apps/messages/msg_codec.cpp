@@ -497,6 +497,10 @@ void hashtag_name(const char* in, char* out, size_t cap) {
     if (c == ' ') { if (out[o - 1] != '-') out[o++] = '-'; }
     else out[o++] = (char)tolower(c);
   }
+  if (((unsigned char)*in & 0xC0) == 0x80) {   // cut inside a character: drop its first bytes too
+    while (o > 1 && ((unsigned char)out[o - 1] & 0xC0) == 0x80) o--;
+    o--;
+  }
   while (o > 1 && out[o - 1] == '-') o--;
   out[o] = 0;
 }

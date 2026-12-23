@@ -226,6 +226,15 @@ bool join_link(const char* url) {
   msg::MeshLink ml;
   if (!msg::parse_mesh_link(url, ml)) { ui::toast("Lien MeshCore illisible", ui::Toast::Error); return false; }
   if (ml.channel) {
+    mesh_api::Channel ch;
+    for (int i = 0; mesh_api::channel_at(i, ch); i++) {
+      if (strcmp(ch.name, ml.name)) continue;
+      uint8_t have[32];
+      int len = 0;
+      if (msgmesh::channel_secret(ch.idx, have, len) && len == ml.key_len && !memcmp(have, ml.key, len)) break;
+      ui::toast("Un canal de ce nom a une autre clé : quittez-le d’abord", ui::Toast::Error);
+      return false;
+    }
     if (open_channel_named(ml.name)) return true;
     char b64[64];
     msg::base64_encode(ml.key, (size_t)ml.key_len, b64, sizeof b64);
@@ -275,7 +284,7 @@ void build_join_hashtag(lv_obj_t* root) {
   lv_obj_t* col = screen_column(root);
   field_label(col, "Nom du canal");
   g_f1 = ui::textarea(col, "#brussels", true);
-  lv_textarea_set_max_length(g_f1, 30);
+  lv_textarea_set_max_length(g_f1, msg::MAX_URL);   // room for a pasted meshcore:// link
   enter_submits(g_f1, join_hashtag_cb);
   g_f2 = hint(col, "");
   // what will be joined, as the name is normalised (lower case, dashes)

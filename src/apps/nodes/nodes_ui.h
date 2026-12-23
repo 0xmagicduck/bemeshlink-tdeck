@@ -35,8 +35,9 @@ void views_loop();
 void views_reset();           // forget pending requests when the app closes
 
 // Nodes heard but not stored (auto-add off, hop limit, or contact table full): nodes.cpp keeps them.
+constexpr int FOUND_MAX = 12;
 int found_count();
 const mesh_api::Contact& found_at(int i);
-void found_add(int i);
+void found_add(const uint8_t* pub_key);
 
 }  // namespace nodes

@@ -114,6 +114,8 @@ int main() {
   char tag[32];
   hashtag_name("  Brussels Mesh ", tag, sizeof tag); assert(!strcmp(tag, "#brussels-mesh"));
   hashtag_name("#BEmesh", tag, sizeof tag); assert(!strcmp(tag, "#bemesh"));
+  hashtag_name("abcdefghijklmnopqrstuvwxyzabcé", tag, sizeof tag);   // too long: cut before the é
+  assert(!strcmp(tag, "#abcdefghijklmnopqrstuvwxyzabc"));
 
   // Retry policy: direct, direct, then reset path and flood; floods only without a path.
   assert(next_retry(0, true) == Retry::Direct);

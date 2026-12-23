@@ -41,7 +41,6 @@ static uint32_t g_new_at;
 static bool g_new_unstored;
 
 // ---- discovered but not stored ----
-static constexpr int FOUND_MAX = 12;
 static Contact* g_found;          // newest last (PSRAM)
 static int g_nfound;
 static bool g_full_told;
@@ -55,8 +54,10 @@ int found_count() {   // forgets the ones stored since (a later advert, a link, 
   return g_nfound;
 }
 const Contact& found_at(int i) { return g_found[i]; }
-void found_add(int i) {
-  if (i < 0 || i >= g_nfound) return;
+void found_add(const uint8_t* key) {
+  int i = 0;
+  while (i < g_nfound && memcmp(g_found[i].pub_key, key, 32)) i++;
+  if (i == g_nfound) { ui::toast("Ce nœud n’est plus dans la liste", ui::Toast::Warn); return; }
   if (!mesh_api::contact_add(g_found[i])) { ui::toast("Carnet plein : supprimez un nœud d’abord", ui::Toast::Error); return; }
   char t[64];
   snprintf(t, sizeof t, "%s ajouté", g_found[i].name);
