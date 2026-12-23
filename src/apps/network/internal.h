@@ -14,6 +14,7 @@ View view();
 bool shown();                       // our screen is up
 void render(int focus = -2);        // -2 keeps the focused index, -1 = first
 void open_view(View v);
+void leave_to(const char* app, const char* arg);   // another app, then back to this view
 void update_badge();
 void url(char* out, size_t n, const char* path);   // <api_base>/api/v1/<path>
 bool position(float& lat, float& lon);

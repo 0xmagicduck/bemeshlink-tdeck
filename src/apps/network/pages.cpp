@@ -232,13 +232,13 @@ static void card_share(lv_event_t*) {
 static void card_map(lv_event_t*) {
   char arg[48] = "";
   if (!isnan(g_card->lat) && !isnan(g_card->lon)) snprintf(arg, sizeof arg, "at:%.5f,%.5f", g_card->lat, g_card->lon);
-  ui::open("map", arg);
+  leave_to("map", arg);
 }
 
 static void card_merle(lv_event_t*) {
   char arg[80];
   snprintf(arg, sizeof arg, "relay:%s", g_card->pk);
-  ui::open("merle", arg);
+  leave_to("merle", arg);
 }
 
 static void on_bemesh(const net::Response& r, void* ctx) {

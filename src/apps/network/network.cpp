@@ -465,7 +465,11 @@ static void retry_cb(lv_event_t*) {
   if (net::state() == net::State::Online) start(d);
   render();
 }
-static void wifi_cb(lv_event_t*) { g_resume = g_view; ui::open("settings"); }
+void netapp::leave_to(const char* app, const char* arg) {
+  g_resume = g_view;
+  ui::open(app, arg);
+}
+static void wifi_cb(lv_event_t*) { leave_to("settings", ""); }
 
 // When there is nothing cached for d: loading, offline or error. Returns true if it drew one.
 static bool no_data(lv_obj_t* col, int d) {
@@ -919,7 +923,6 @@ static void create(lv_obj_t* root) {
 }
 
 static void destroy() {
-  if (g_view != V_OVERVIEW) g_resume = g_view;   // a QR or Merle opened from a card: come back to it
   g_root = nullptr;
   g_fresh = nullptr;
   if (g_timer) { lv_timer_delete(g_timer); g_timer = nullptr; }
