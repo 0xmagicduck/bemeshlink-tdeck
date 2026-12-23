@@ -77,8 +77,8 @@ de <https://bemeshlink.app/#wardrive>.
 3. Chaque ping sonne : une note montante par répéteur qui vous entend, une note grave si personne.
 4. **Arrêter** affiche le bilan et un QR code vers la carte.
 
-Touches : **R** répéteurs de la session, **Espace** ou **P** ping manuel depuis cette liste, **M** le
-trajet sur la carte. La session continue si vous changez d'application.
+Touches, depuis l'écran principal du wardrive : **Espace** ou **P** ping manuel, **R** répéteurs de la
+session, **M** le trajet sur la carte. La session continue si vous changez d'application.
 
 **Vie privée.** Le ping radio ne contient pas votre position, mais les mesures envoyées à
 bemeshlink.app contiennent les positions et un identifiant tiré de votre clé publique. Dans les réglages

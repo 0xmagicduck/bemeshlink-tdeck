@@ -137,8 +137,11 @@ Tests of the tool: `python3 -m unittest discover -s tools/release` (needs the `o
    shows the version.
 5. On a real T-Deck running the previous stable, on the beta channel: install over the air, restart, wait
    60 s for « BeMeshLink X.Y.Z est installé », then send and receive a message.
-6. On a second device or after a full erase: install from https://bemeshlink.app/flash.html (factory image).
-7. `--promote`, upload, check the stable manifest (version, `sha256` equal to beta's).
+6. On a second device, try the factory image (flash.html only serves stable, so flash it by USB; this erases
+   the settings): `pio pkg exec -p platformio/tool-esptoolpy -- esptool.py --chip esp32s3 write_flash 0x0
+   dist/firmware/tdeck-plus/beta/bemeshlink-tdeck-plus-X.Y.Z-factory.bin`
+7. `--promote`, upload, check the stable manifest (version, `sha256` equal to beta's) and that
+   https://bemeshlink.app/flash.html shows the version.
 8. `git push origin v<version>`.
 
 ## Updating a dependency
