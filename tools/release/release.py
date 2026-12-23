@@ -4,7 +4,10 @@
     tools/release/release.py --keygen                       # once: release keypair + src/core/ota_pubkey.h
     tools/release/release.py --notes notes.txt             # stable: pio run, sign, write dist/firmware/
     tools/release/release.py --channel beta --notes n.txt
+    tools/release/release.py --promote                      # beta -> stable: same bytes, signed again, no build
     tools/release/release.py --dry-run                      # show the manifest, write nothing
+
+A release runs the host tests before signing and tags its commit v<version> (push the tag yourself).
 
 The output folder mirrors the server: upload dist/firmware/ as is (the server serves it at /firmware/).
 Signing uses the openssl CLI (Ed25519, OpenSSL >= 1.1.1); the standard library does the rest.
@@ -128,6 +131,82 @@ def git(*args):
         return ""
 
 
+def run_tests():
+    """What CI checks, run again on the release machine before anything is signed (needs the pio libraries)."""
+    subprocess.run(["bash", str(ROOT / "tests" / "run.sh")], check=True)
+    subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tools" / "release")], check=True)
+
+
+def tagged_commit(version):
+    """The commit that v<version> points to, "" without that tag."""
+    return git("rev-parse", "-q", "--verify", f"refs/tags/v{version}^{{commit}}")
+
+
+def read_notes(path):
+    notes = path.read_text(encoding="utf-8").strip()
+    if len(notes.encode("utf-8")) > NOTES_MAX:
+        sys.exit(f"notes are {len(notes.encode('utf-8'))} bytes, the device keeps {NOTES_MAX}")
+    return notes
+
+
+def publish(a, m, image, factory):
+    """Sign m and write the channel folder: the image first, then the manifest that points to it."""
+    message = signed_message(m)
+    if a.key.exists():
+        signature = sign(message, a.key)
+        if not verify(message, signature, committed_public_key(a.pubkey_header)):
+            sys.exit(f"{a.key} does not match {a.pubkey_header}: devices would reject this release")
+        m["signature"] = signature.hex()
+    elif not a.dry_run:
+        sys.exit(f"{a.key} not found (create it once with --keygen)")
+
+    folder = a.out / DEVICE / m["channel"]
+    manifest = json.dumps(m, ensure_ascii=False, indent=2) + "\n"
+    if a.dry_run:
+        print(manifest)
+        print(f"would write {folder / m['url']} ({len(image)} bytes) and {folder / 'manifest.json'}")
+        if factory:
+            print(f"and {folder / m['factory']} ({len(factory)} bytes)")
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / m["url"]).write_bytes(image)
+    if factory:
+        (folder / m["factory"]).write_bytes(factory)
+    tmp = folder / "manifest.json.tmp"
+    tmp.write_text(manifest, encoding="utf-8")
+    tmp.replace(folder / "manifest.json")
+    print(f"{folder / m['url']}")
+    if factory:
+        print(f"{folder / m['factory']}")
+    print(f"{folder / 'manifest.json'}\nupload {a.out}/ to the server's firmware folder")
+
+
+def promote(a):
+    """Offer on stable the exact files tested on beta: nothing is rebuilt, only the channel is signed again."""
+    beta = a.out / DEVICE / "beta"
+    if not (beta / "manifest.json").exists():
+        sys.exit(f"{beta / 'manifest.json'} not found: publish to beta first")
+    m = json.loads((beta / "manifest.json").read_text(encoding="utf-8"))
+    if "-" in m["version"]:
+        sys.exit(f"{m['version']} is a pre-release: publish X.Y.Z to beta, test it, then promote it")
+    if not verify(signed_message(m), bytes.fromhex(m["signature"]), committed_public_key(a.pubkey_header)):
+        sys.exit("the beta manifest is not signed with the committed key")
+    files = {}
+    for name, digest in (("url", "sha256"), ("factory", "factory_sha256")):
+        if name in m:
+            files[name] = (beta / m[name]).read_bytes()
+            if hashlib.sha256(files[name]).hexdigest() != m[digest]:
+                sys.exit(f"{beta / m[name]} does not match the beta manifest")
+    current = a.out / DEVICE / "stable" / "manifest.json"
+    if current.exists() and json.loads(current.read_text(encoding="utf-8"))["build"] > m["build"]:
+        sys.exit(f"stable already offers a newer version than {m['version']}")
+    m.update(channel="stable", date=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), signature="")
+    if a.notes:
+        m["notes"] = read_notes(a.notes)
+    publish(a, m, files["url"], files.get("factory"))
+    return 0
+
+
 def factory_image(parts):
     """parts: {"bootloader": bytes, ...} -> one image to write at 0x0, gaps filled with erased flash (0xFF)."""
     out = bytearray()
@@ -174,13 +253,18 @@ def main(argv=None):
     ap.add_argument("--boot-app0", type=Path, default=BOOT_APP0)
     ap.add_argument("--version", help="override VERSION (tests)")
     ap.add_argument("--skip-build", action="store_true", help="release the existing --bin without running pio")
-    ap.add_argument("--allow-dirty", action="store_true", help="release from a tree with uncommitted changes")
+    ap.add_argument("--allow-dirty", action="store_true",
+                    help="release from a tree with uncommitted or untracked files (no git tag)")
+    ap.add_argument("--skip-tests", action="store_true", help="sign without running the host tests (tests)")
+    ap.add_argument("--promote", action="store_true", help="publish the beta release of --out on stable")
     ap.add_argument("--dry-run", action="store_true", help="print the manifest and the files, write nothing")
     ap.add_argument("--keygen", action="store_true", help="create the release keypair and ota_pubkey.h")
     a = ap.parse_args(argv)
 
     if a.keygen:
         return keygen(a.key, a.pubkey_header)
+    if a.promote:
+        return promote(a)
 
     version = a.version or (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if not version_code(version):
@@ -191,14 +275,18 @@ def main(argv=None):
         sys.exit("--min-battery is a percentage (devices reject a manifest above 100)")
     if not a.notes and not a.dry_run:
         sys.exit("--notes is required: what changes for the user, in French")
-    notes = a.notes.read_text(encoding="utf-8").strip() if a.notes else "(notes de version)"
-    if len(notes.encode("utf-8")) > NOTES_MAX:
-        sys.exit(f"notes are {len(notes.encode('utf-8'))} bytes, the device keeps {NOTES_MAX}")
-    if not a.allow_dirty and not a.dry_run and git("status", "--porcelain", "--untracked-files=no"):
-        sys.exit("uncommitted changes: commit them or pass --allow-dirty")
+    notes = read_notes(a.notes) if a.notes else "(notes de version)"
+    tag = not a.dry_run and not a.allow_dirty
+    # Untracked files count: PlatformIO compiles every source under src/, committed or not.
+    if tag and git("status", "--porcelain"):
+        sys.exit("uncommitted or untracked files: commit them or pass --allow-dirty")
+    if tag and tagged_commit(version) not in ("", git("rev-parse", "HEAD")):
+        sys.exit(f"v{version} already tags another commit: bump VERSION")
 
     if not a.skip_build and not a.dry_run:
         subprocess.run(["pio", "run"], cwd=ROOT, check=True)
+    if not a.skip_tests and not a.dry_run:
+        run_tests()
     image = a.bin.read_bytes() if a.bin.exists() else b""
     if not image:
         if not a.dry_run:
@@ -223,30 +311,10 @@ def main(argv=None):
                  factory_sha256=hashlib.sha256(factory).hexdigest())
     elif not a.dry_run:
         sys.exit("missing " + ", ".join(str(p) for p in boot.values() if not p.exists()) + ": run pio run")
-    message = signed_message(m)
-    if a.key.exists():
-        signature = sign(message, a.key)
-        if not verify(message, signature, committed_public_key(a.pubkey_header)):
-            sys.exit(f"{a.key} does not match {a.pubkey_header}: devices would reject this release")
-        m["signature"] = signature.hex()
-    elif not a.dry_run:
-        sys.exit(f"{a.key} not found (create it once with --keygen)")
-
-    folder = a.out / DEVICE / a.channel
-    manifest = json.dumps(m, ensure_ascii=False, indent=2) + "\n"
-    if a.dry_run:
-        print(manifest)
-        print(f"would write {folder / m['url']} ({len(image)} bytes) and {folder / 'manifest.json'}")
-        if factory:
-            print(f"and {folder / m['factory']} ({len(factory)} bytes)")
-        return 0
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / m["url"]).write_bytes(image)
-    (folder / m["factory"]).write_bytes(factory)
-    tmp = folder / "manifest.json.tmp"   # the image first, then the manifest that points to it
-    tmp.write_text(manifest, encoding="utf-8")
-    tmp.replace(folder / "manifest.json")
-    print(f"{folder / m['url']}\n{folder / m['factory']}\n{folder / 'manifest.json'}\nupload {a.out}/ to the server's firmware folder")
+    publish(a, m, image, factory)
+    if tag and git("rev-parse", "HEAD") and not tagged_commit(version):
+        subprocess.run(["git", "-C", str(ROOT), "tag", "-a", f"v{version}", "-m", f"BeMeshLink {version}"], check=True)
+        print(f"tagged v{version}: git push origin v{version}")
     return 0
 
 
