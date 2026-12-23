@@ -191,10 +191,10 @@ static void build_detail(lv_obj_t* root) {
   fmt_ago(now, c.last_heard, ago, sizeof ago);
   snprintf(line, sizeof line, *ago ? "Entendu %s" : "Jamais entendu", ago);
   lv_obj_t* l2 = label(hero, line, ui::font_small, ui::color::text_dim);
-  lv_obj_set_pos(l2, 56, 20);
+  lv_obj_set_pos(l2, 56, 19);
   fingerprint(c.pub_key, fp, sizeof fp);
   lv_obj_t* l3 = label(hero, fp, ui::font_mono, ui::color::text_faint);
-  lv_obj_set_pos(l3, 56, 38);
+  lv_obj_set_pos(l3, 56, 37);
   if (me.valid && has_pos(c)) {
     double lat = c.lat_e6 / 1e6, lon = c.lon_e6 / 1e6, b = bearing_deg(me.lat, me.lon, lat, lon);
     char dist[16];
@@ -325,7 +325,7 @@ static void qr_screen(lv_obj_t* root, bool me) {
   lv_obj_remove_style_all(tile);
   lv_obj_set_size(tile, 166, 166);
   lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(tile, ui::color::text, 0);
+  lv_obj_set_style_bg_color(tile, ui::color::paper, 0);
   lv_obj_set_style_radius(tile, 10, 0);
   lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_align(tile, LV_ALIGN_LEFT_MID, 0, 0);
@@ -333,8 +333,8 @@ static void qr_screen(lv_obj_t* root, bool me) {
   int len = contact_uri(name, key, type, uri, sizeof uri);
   lv_obj_t* qr = lv_qrcode_create(tile);
   lv_qrcode_set_size(qr, 150);
-  lv_qrcode_set_dark_color(qr, ui::color::bg);
-  lv_qrcode_set_light_color(qr, ui::color::text);
+  lv_qrcode_set_dark_color(qr, lv_color_black());
+  lv_qrcode_set_light_color(qr, ui::color::paper);
   if (len > 0) lv_qrcode_update(qr, uri, len);
   lv_obj_center(qr);
 

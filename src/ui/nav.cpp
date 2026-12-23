@@ -1,5 +1,6 @@
 // Screen stack, status bar, boot splash, screen-off veil and the main loop hooks.
 #include "internal.h"
+#include "palette.h"
 #include "src/misc/lv_area_private.h"      // lv_area_intersect
 #include "core/mesh_api.h"
 #include "core/net.h"
@@ -70,6 +71,7 @@ static lv_obj_t* new_screen(lv_obj_t** root_out) {
 // 150 KB redraw that stalls the mesh loop, and a three-frame slide reads as a stutter.
 static void show(App* app) {
   lv_group_remove_all_objs(g_group);
+  theme::force_dark(app && strcmp(app->id, "map") == 0);   // map tiles are dark
   lv_obj_t* root;
   lv_obj_t* scr = new_screen(&root);
   bar_set_home(app == nullptr);
@@ -95,6 +97,7 @@ void open(const char* id, const char* arg) {
   App* a = find_app(id);
   if (!a || g_depth >= (int)(sizeof g_stack / sizeof g_stack[0])) return;
   if (current() == a) return;
+  if (!g_depth) home_opened(a->id);
   leave_current();
   g_stack[g_depth++] = a;
   show(a);
@@ -249,12 +252,23 @@ void set_activity(const char* id, const char* text) {
   snprintf(b->activity, sizeof b->activity, "%s", text ? text : "");
 }
 
+void theme_changed() {
+  if (!g_bar) return;
+  lv_obj_delete(g_bar);
+  build_bar();
+  bar_set_home(current() == nullptr);
+  refresh_bar();
+  lv_obj_set_style_bg_color(lv_screen_active(), color::bg, 0);
+  lv_obj_set_style_text_color(lv_screen_active(), color::text, 0);
+}
+
 // ---------------- boot animation and screen-off veil ----------------
 // The brand's signature, in step with the jingle (core/sound.cpp). 0-450 ms: the Chirp mark draws
 // itself, bottom left to top right, as the notes climb. 560 ms, on the chord: two rings leave the mark
 // like a transmission, the name rises into place and a yellow rule opens under it. 2 s: fade to the
 // screen that is ready behind. Only the mark's area is redrawn per frame.
 static uint32_t g_splash_t0;
+static lv_color_t g_splash_accent;   // the splash is black whatever the canvas: dark-canvas tones only
 static constexpr int SPL_CY = 88, SPL_MARK = 76, SPL_END = 2000;
 
 static void splash_draw(lv_event_t* e) {
@@ -271,7 +285,7 @@ static void splash_draw(lv_event_t* e) {
     lv_draw_rect_dsc_init(&d);
     d.radius = LV_RADIUS_CIRCLE;
     d.bg_opa = LV_OPA_TRANSP;
-    d.border_color = color::accent;
+    d.border_color = g_splash_accent;
     d.border_width = 2;
     d.border_opa = (lv_opa_t)((760 - rt) * 170 / 760);
     lv_area_t ra = {cx - r, cy - r, cx + r, cy + r};
@@ -286,7 +300,7 @@ static void splash_draw(lv_event_t* e) {
   if (lv_area_intersect(&layer->_clip_area, &saved, &clip)) {
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
-    d.color = color::accent;
+    d.color = g_splash_accent;
     d.width = (int32_t)(8 * s + 0.5f);
     const float seg[2][4] = {{7, 42, 39, 10}, {29, 58, 61, 26}};
     for (int k = 0; k < 2; k++) {
@@ -325,6 +339,7 @@ static void splash() {
   lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
 
   g_splash_t0 = lv_tick_get();
+  g_splash_accent = lv_color_hex(palette::ACCENTS[theme::accent()].dark);
   lv_obj_t* m = lv_obj_create(s);   // the animated area: the mark and its rings
   lv_obj_remove_style_all(m);
   lv_obj_set_size(m, 208, 2 * SPL_CY);
@@ -332,7 +347,7 @@ static void splash() {
   lv_obj_add_event_cb(m, splash_draw, LV_EVENT_DRAW_MAIN, nullptr);
   splash_anim(m, [](void* o, int32_t) { lv_obj_invalidate((lv_obj_t*)o); }, 0, 1600, 1600, 0);   // one redraw per frame
 
-  lv_obj_t* n = label(s, "BeMeshLink", font_display, color::text);
+  lv_obj_t* n = label(s, "BeMeshLink", font_display, lv_color_hex(palette::CANVASES[0].text));
   lv_obj_align(n, LV_ALIGN_TOP_MID, 0, SPL_CY + SPL_MARK / 2 + 14);
   splash_anim(n, [](void* o, int32_t v) { lv_obj_set_style_opa((lv_obj_t*)o, (lv_opa_t)v, 0); }, 0, 255, 380, 560);
   splash_anim(n, [](void* o, int32_t v) { lv_obj_set_style_translate_y((lv_obj_t*)o, v, 0); }, 12, 0, 420, 560);
@@ -340,7 +355,7 @@ static void splash() {
   lv_obj_t* rule = lv_obj_create(s);
   lv_obj_remove_style_all(rule);
   lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(rule, color::accent, 0);
+  lv_obj_set_style_bg_color(rule, g_splash_accent, 0);
   lv_obj_set_style_radius(rule, 1, 0);
   lv_obj_set_size(rule, 0, 2);
   lv_obj_align(rule, LV_ALIGN_TOP_MID, 0, SPL_CY + SPL_MARK / 2 + 14 + 38);
@@ -348,7 +363,7 @@ static void splash() {
 
   char v[48];
   snprintf(v, sizeof v, "Le réseau maillé belge · v%s", sys::version());
-  lv_obj_t* ver = label(s, v, font_small, color::text_faint);
+  lv_obj_t* ver = label(s, v, font_small, lv_color_hex(palette::CANVASES[0].text_faint));
   lv_obj_align(ver, LV_ALIGN_BOTTOM_MID, 0, -12);
   splash_anim(ver, [](void* o, int32_t x) { lv_obj_set_style_opa((lv_obj_t*)o, (lv_opa_t)x, 0); }, 0, 255, 400, 1000);
 

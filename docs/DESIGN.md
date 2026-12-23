@@ -81,6 +81,14 @@ fonttools instancer, lv_font_conv 1.5.3, 4 bpp, uncompressed for speed). Flash c
 
 ## Colour
 
+The values below are the default theme (Noir OLED, Jaune belge). Tokens are variables: the user picks
+one of four canvases (Noir OLED, Graphite, Contraste élevé, Plein soleil = light) and one of seven
+accents in **Réglages > Apparence**; the values live in `ui/palette.cpp` and `tests/test_palette.cpp`
+checks their contrast. Read tokens when you build a screen, never cache them; a `static lv_style_t`
+refills itself when `ui::theme::generation()` changes. Accents are bright on dark canvases and deep on
+the light one, and `on_accent` is black or white accordingly. `paper` stays white in every theme (QR
+codes). The map is always drawn with a dark canvas.
+
 | Token | Value | Role |
 |-------|-------|------|
 | `bg` | `#000000` | screen |
@@ -110,6 +118,8 @@ hash of the name so a person has the same colour everywhere.
 - **Touch** taps anything; tapping does not need focus first.
 - Focus is always visible: the first focusable of a screen is focused when it opens, and the group
   scrolls the focused object into view for every app (instantly: animated scrolls are full redraws).
+- List rows and cards that apps build themselves (conversations, contacts, radio traffic, network
+  cards) use a 2 px accent ring on `surface2` instead: their content keeps its own colours.
 - Focused rows, keys, buttons, tabs: yellow fill, black content. Children made by the kit follow
   automatically (`ON_FOCUS` paint state); labels you add yourself inside a row should not set a colour
   (they inherit black on yellow) or should add a style for `LV_STATE_USER_1`.
@@ -146,13 +156,23 @@ derived from the default one, so they match even when an app builds them directl
 
 ## Home
 
-Hero (112 px): the clock (`font_hero`) and French date on the left, with a yellow
-"N messages non lus" chip under them when there is unread mail; on the right the node name, active
-nodes (heard during the last hour), the **mesh pulse** (frames heard per minute over 30 minutes, the
-current minute brighter) and its total. Below, a 4-column keypad of every non-hidden app: icon, name,
-count badge, and a small yellow "recording" dot while the app reports a live activity
-(`ui::set_activity`). The status bar hides its clock on home. Everything refreshes once a second;
-contacts are rescanned every 5 s.
+Hero (98 px): the clock (`font_hero`), French date and battery autonomy on the left, with an accent
+"N messages non lus" chip when there is unread mail; on the right the node name and either the **mesh
+pulse** (frames heard per minute over 30 minutes, with the active nodes) or, when chosen in Réglages >
+Accueil, the **network score** the Réseau app cached (area or Belgium, level, 24 h change, age; the
+pulse comes back when there is none or it is over 12 hours old). A tap on the hero opens the quick
+actions.
+
+Below, a 4-column keypad: icon in the accent colour over the name, shortcut letter top left, count badge
+top right, a small "recording" dot while the app reports a live activity (`ui::set_activity`). The user
+chooses which apps appear and in what order; Réglages cannot be hidden. Focus returns to the key of the
+app just left.
+
+**Keyboard on home:** M Messages, N Nœuds, W Wardrive, C Carte, R Réseau, L Radio, U Mise à jour,
+S Réglages, **Space** quick actions (announce, sound, brightness, Wi-Fi, screen off).
+
+**First boot:** a node still carrying its factory name opens the assistant (name, radio preset,
+position, Wi-Fi); Réglages > Assistant de démarrage runs it again.
 
 ## States
 

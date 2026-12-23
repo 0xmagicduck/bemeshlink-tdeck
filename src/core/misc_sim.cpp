@@ -42,6 +42,10 @@ uint16_t screen_timeout_s() { return g_t; }
 void set_screen_timeout_s(uint16_t s) { g_t = s; }
 void screen_wake() {}
 bool screen_on() { return true; }
+void screen_off() {}
+static bool g_night_dim;
+bool night_dim() { return g_night_dim; }
+void set_night_dim(bool on) { g_night_dim = on; }
 void tick() {}
 void reboot() { flush(); }
 void shutdown() { flush(); }

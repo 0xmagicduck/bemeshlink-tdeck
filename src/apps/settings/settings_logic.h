@@ -52,6 +52,8 @@ NameError name_check(const char* name);
 // at most 30 bytes. "" (whole network) is valid. False when the name cannot be used.
 bool region_normalize(const char* in, char* out, size_t n);
 const char* name_error_text(NameError e);
+// The name the firmware gives a new node: the first 4 bytes of its key in hex.
+bool is_default_name(const char* name, const uint8_t key[32]);
 
 // ---- display ----
 extern const uint16_t TIMEOUTS[];   // seconds, 0 = never

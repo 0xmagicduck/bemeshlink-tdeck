@@ -2,6 +2,7 @@
 #include "settings_ui.h"
 #include "settings_logic.h"
 #include "settings_mesh.h"
+#include "ui/palette.h"
 #include "core/mesh_api.h"
 #include "core/net.h"
 #include "core/gps.h"
@@ -14,6 +15,7 @@
 namespace setui {
 
 static lv_obj_t* g_root;
+static Page g_entry = P_MAIN;   // "back" from here leaves the app
 static Page g_page = P_MAIN, g_prev = P_MAIN, g_next = P_MAIN;
 static uint32_t g_gen;
 static lv_timer_t* g_timer;
@@ -23,12 +25,12 @@ bool g_arg_secure;
 
 static const Page PARENT[] = {
   P_MAIN, P_MAIN, P_WIFI, P_WIFI, P_MAIN, P_RADIO, P_MAIN, P_NODE, P_MAIN, P_BT, P_MAIN, P_MAIN, P_MAIN, P_MAIN,
-  P_MAIN, P_MAIN,
+  P_MAIN, P_MAIN, P_MAIN, P_MAIN,
 };
 static void (*const BUILD[])() = {
   build_main, build_wifi, build_wifi_join, build_wifi_api, build_radio, build_radio_custom, build_node,
   build_node_name, build_bt, build_bt_pin, build_display, build_gps, build_storage, build_about, build_battery,
-  build_sound,
+  build_sound, build_appearance, build_home,
 };
 
 Page page_now() { return g_page; }
@@ -149,10 +151,8 @@ static void reset_cb(lv_event_t*) {
                 ui::confirm("Dernière confirmation", "Impossible d’annuler. L’appareil redémarrera comme neuf.",
                             "Tout effacer", [](bool yes2, void*) {
                               if (yes2) settings::factory_reset();
-                            }, nullptr);
-                destructive_confirm();
-              }, nullptr);
-  destructive_confirm();
+                            }, nullptr, true);
+              }, nullptr, true);
 }
 
 void build_main() {
@@ -172,13 +172,17 @@ void build_main() {
   nav_row(col, LV_SYMBOL_AUDIO, "Radio LoRa", b, P_RADIO);
 
   ui::section(col, "Appareil");
-  nav_row(col, LV_SYMBOL_HOME, "Nœud", mesh_api::self().name, P_NODE);
+  nav_row(col, ui::icon::CHIP, "Nœud", mesh_api::self().name, P_NODE);
   char t[16];
   setlogic::fmt_timeout(t, sizeof t, power::screen_timeout_s());
   snprintf(b, sizeof b, "Luminosité %u/16 · veille %s", power::brightness(), t);
   nav_row(col, LV_SYMBOL_EYE_OPEN, "Affichage", b, P_DISPLAY);
   sound_summary(b, sizeof b);
   nav_row(col, ui::icon::BELL, "Sons", b, P_SOUND);
+  snprintf(b, sizeof b, "%s · %s", ui::palette::ACCENTS[ui::theme::accent()].name,
+           ui::palette::CANVASES[ui::theme::canvas()].name);
+  nav_row(col, LV_SYMBOL_TINT, "Apparence", b, P_APPEAR);
+  nav_row(col, LV_SYMBOL_HOME, "Accueil", "Applications, ordre, colonne de droite", P_HOME);
   battery_summary(b, sizeof b);
   nav_row(col, LV_SYMBOL_BATTERY_3, "Batterie", b, P_BATTERY);
   gps_summary(b, sizeof b);
@@ -197,6 +201,8 @@ void build_main() {
   nav_row(col, LV_SYMBOL_LIST, "À propos", b, P_ABOUT);
 
   ui::section(col, "Système");
+  row_icon_color(ui::row(col, ui::icon::QUESTION, "Assistant de démarrage", nullptr, nullptr,
+                         [](lv_event_t*) { ui::open("welcome"); }, nullptr), ui::color::text_dim);
   row_icon_color(ui::row(col, LV_SYMBOL_REFRESH, "Redémarrer", nullptr, nullptr, reboot_cb, nullptr), ui::color::text_dim);
   row_icon_color(ui::row(col, LV_SYMBOL_POWER, "Éteindre", nullptr, nullptr, shutdown_cb, nullptr), ui::color::text_dim);
   lv_obj_t* r = ui::row(col, LV_SYMBOL_TRASH, "Réinitialisation d’usine", "Efface tout l’appareil", nullptr, reset_cb, nullptr);
@@ -219,7 +225,8 @@ static void tick_cb(lv_timer_t*) { if (g_tick) g_tick(); }
 
 static void create(lv_obj_t* root) {
   g_root = root;
-  g_page = g_next = P_MAIN;
+  g_entry = !strcmp(ui::open_arg(), "wifi") ? P_WIFI : P_MAIN;
+  g_page = g_next = g_entry;
   g_prev = P_MAIN;
   g_tick = nullptr;
   g_gen++;
@@ -237,7 +244,7 @@ static void destroy() {
 }
 
 static bool on_back() {
-  if (g_page == P_MAIN) return false;
+  if (g_page == P_MAIN || g_page == g_entry) return false;
   go(PARENT[g_page]);
   return true;
 }

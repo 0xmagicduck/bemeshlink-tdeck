@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 
 namespace setlogic {
@@ -254,4 +255,9 @@ bool region_normalize(const char* in, char* out, size_t n) {
   return true;
 }
 
+bool is_default_name(const char* name, const uint8_t key[32]) {
+  char want[9];
+  hex(want, key, 4);
+  return strlen(name) == 8 && strcasecmp(name, want) == 0;
+}
 }  // namespace setlogic

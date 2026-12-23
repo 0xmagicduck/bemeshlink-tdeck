@@ -21,8 +21,17 @@ constexpr int BAR_H = 40;      // bottom action bar
 // text > text_dim > text_faint = three levels of emphasis. accent (Belgian yellow) is only a fill under
 // on_accent text (focus, badges) or a mark on black; danger only for "down" and errors.
 namespace color {
-extern const lv_color_t bg, surface, surface2, line, text, text_dim, text_faint;
-extern const lv_color_t accent, on_accent, ok, warn, danger, info;
+extern lv_color_t bg, surface, surface2, line, text, text_dim, text_faint;
+extern lv_color_t accent, on_accent, ok, warn, danger, info;
+extern const lv_color_t paper;   // white in every theme: QR codes (scanners need dark on light)
+}
+// ---- theme (ui/palette.h has the values) ----
+namespace theme {
+int accent();                          // index in palette::ACCENTS
+int canvas();                          // index in palette::CANVASES
+void set(int accent, int canvas);      // saves and applies at once; rebuild the current page after it
+void force_dark(bool on);              // the map draws dark tiles whatever the canvas
+int generation();                      // bumps on every change: static styles compare it
 }
 // ---- type (Archivo; mono B612 Mono; every text font falls back to colour Noto emoji, emoji_font.cpp) ----
 extern const lv_font_t* font_small;   // 12 px: captions, status bar, details
@@ -182,6 +191,8 @@ int rssi_bars(int rssi_dbm);     // Wi-Fi RSSI -> 0-4
 // Battery outline with fill; red at 10 % and below, bolt while charging.
 lv_obj_t* battery_glyph(lv_obj_t* parent);
 void battery_glyph_set(lv_obj_t* glyph, int percent, bool charging);
+// The colour of a person or channel, the same everywhere (avatars, sender names).
+lv_color_t avatar_color(const char* name);
 // Initials in a circle, colour stable per name (same name = same colour everywhere).
 lv_obj_t* avatar(lv_obj_t* parent, const char* name, int size = 28);
 // The Chirp mark (one wrapped LoRa up-chirp) at size x size px.
