@@ -16,7 +16,11 @@ static bool response_tap(const ContactInfo& c, const uint8_t* data, uint8_t len)
   if (g_login.fn && len >= 5 && len < 4 + 48 && memcmp(g_login.key, c.id.pub_key, 4) == 0) {
     bool ok = false, admin = false;
     if (len >= 6 && memcmp(&data[4], "OK", 2) == 0) ok = true;                  // legacy repeater reply
-    else if (data[4] == RESP_SERVER_LOGIN_OK) { ok = true; admin = len > 6 && data[6] != 0; }
+    else if (data[4] == RESP_SERVER_LOGIN_OK) {
+      ok = true;
+      admin = len > 6 && data[6] != 0;
+      if (len > 5 && data[5]) MeshApiBridge::start_connection(c, (uint16_t)data[5] * 16);   // as MyMesh does
+    }
     LoginFn fn = g_login.fn;
     g_login.fn = nullptr;
     fn(ok, admin, false, g_login.ctx);
@@ -80,6 +84,13 @@ bool login(const uint8_t key[32], const char* password, LoginFn fn, void* ctx) {
 }
 
 void login_cancel() { g_login.fn = nullptr; }
+
+bool send_cli(const uint8_t key[32], const char* command, uint32_t& timeout_ms) {
+  MyMesh& m = MeshApiBridge::mesh();
+  ContactInfo* c = m.lookupContactByPubKey(key, 32);
+  if (!c) return false;
+  return m.sendCommandData(*c, m.getRTCClock()->getCurrentTimeUnique(), 0, TXT_TYPE_CLI_DATA, command, timeout_ms) != MSG_SEND_FAILED;
+}
 
 bool share_zero_hop(const uint8_t key[32]) {
   MyMesh& m = MeshApiBridge::mesh();

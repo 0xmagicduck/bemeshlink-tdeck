@@ -38,6 +38,40 @@ static int g_new_count;
 static char g_new_name[32];
 static uint8_t g_new_type;
 static uint32_t g_new_at;
+static bool g_new_unstored;
+
+// ---- discovered but not stored ----
+static constexpr int FOUND_MAX = 12;
+static Contact* g_found;          // newest last (PSRAM)
+static int g_nfound;
+static bool g_full_told;
+
+static void found_remove(int i) {
+  memmove(g_found + i, g_found + i + 1, sizeof(Contact) * (--g_nfound - i));
+}
+int found_count() {   // forgets the ones stored since (a later advert, a link, the phone)
+  Contact c;
+  for (int i = g_nfound - 1; i >= 0; i--) if (nodes_mesh::contact_find(g_found[i].pub_key, 32, c)) found_remove(i);
+  return g_nfound;
+}
+const Contact& found_at(int i) { return g_found[i]; }
+void found_add(int i) {
+  if (i < 0 || i >= g_nfound) return;
+  if (!mesh_api::contact_add(g_found[i])) { ui::toast("Carnet plein : supprimez un nœud d’abord", ui::Toast::Error); return; }
+  char t[64];
+  snprintf(t, sizeof t, "%s ajouté", g_found[i].name);
+  ui::toast(t, ui::Toast::Ok);
+  found_remove(i);
+}
+// True when this node was not in the ring yet.
+static bool found_note(const Contact& c) {
+  if (!g_found) g_found = (Contact*)malloc(sizeof(Contact) * FOUND_MAX);
+  if (!g_found) return false;
+  for (int i = 0; i < g_nfound; i++) if (!memcmp(g_found[i].pub_key, c.pub_key, 32)) { g_found[i] = c; return false; }
+  if (g_nfound == FOUND_MAX) found_remove(0);
+  g_found[g_nfound++] = c;
+  return true;
+}
 
 // ---------------------------------------------------------------- widgets
 lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, lv_color_t col) {
@@ -45,6 +79,7 @@ lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, lv_co
   lv_label_set_text(l, text);
   lv_obj_set_style_text_font(l, font, 0);
   lv_obj_set_style_text_color(l, col, 0);
+  ui::paint_label(l, LV_OPA_COVER);   // black on a focused (yellow) row
   return l;
 }
 
@@ -75,13 +110,9 @@ void kfocus(lv_obj_t* o) {
 }
 
 void focus_ring(lv_obj_t* o) {
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_FOCUSED);
-  lv_obj_set_style_bg_color(o, ui::color::surface2, LV_STATE_FOCUSED);
+  lv_obj_add_flag(o, LV_OBJ_FLAG_USER_1);   // build() turns it into a solid focus once its children exist
   lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_PRESSED);
   lv_obj_set_style_bg_color(o, ui::color::surface2, LV_STATE_PRESSED);
-  lv_obj_set_style_outline_width(o, 2, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_color(o, ui::color::accent, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_pad(o, -2, LV_STATE_FOCUS_KEY);
 }
 
 lv_obj_t* avatar_text(lv_obj_t* parent, const char* text, int size, lv_color_t bg, lv_color_t fg, const lv_font_t* font) {
@@ -115,6 +146,7 @@ lv_obj_t* avatar(lv_obj_t* parent, const Contact& c, int size) {
   if (c.favourite) {   // favourites wear an accent ring
     lv_obj_set_style_border_width(a, 2, 0);
     lv_obj_set_style_border_color(a, ui::color::accent, 0);
+    lv_obj_set_style_border_color(a, ui::color::on_accent, LV_STATE_USER_1);
     lv_obj_set_style_pad_top(a, lv_obj_get_style_pad_top(a, 0) - 2, 0);
   }
   return a;
@@ -151,6 +183,7 @@ lv_obj_t* arrow(lv_obj_t* parent, int size, double bearing, lv_color_t col) {
   lv_obj_set_size(o, size, size);
   lv_obj_set_style_text_color(o, col, 0);
   lv_obj_set_user_data(o, (void*)(intptr_t)lround(bearing));
+  ui::paint_label(o, LV_OPA_COVER);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(o, arrow_draw, LV_EVENT_DRAW_MAIN, nullptr);
   return o;
@@ -262,6 +295,11 @@ static void on_row_click(lv_event_t* e) {
   memcpy(g_focus_key, g_key, 32);
   g_has_focus_key = true;
   go(V_DETAIL);
+}
+
+static void on_found_click(lv_event_t*) {
+  g_has_focus_key = false;
+  go(V_FOUND);
 }
 
 static void on_me_click(lv_event_t*) {
@@ -426,9 +464,7 @@ static void filter_bar(lv_obj_t* root) {
     lv_obj_set_style_bg_color(s, ui::color::surface2, 0);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_style_bg_color(s, ui::color::line, LV_STATE_PRESSED);
-    lv_obj_set_style_outline_width(s, 2, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_color(s, ui::color::accent, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_pad(s, -2, LV_STATE_FOCUS_KEY);
+    focus_ring(s);
     lv_obj_t* l = label(s, FILTER_LABEL[i], ui::font_small, on ? ui::color::text : ui::color::text_dim);
     lv_obj_center(l);
     if (on && g_refocus == RF_FILTER) g_focus_target = s;
@@ -473,8 +509,7 @@ static void search_bar(lv_obj_t* root, int results) {
   lv_obj_set_style_radius(x, 7, 0);
   lv_obj_set_style_bg_opa(x, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(x, ui::color::surface2, 0);
-  lv_obj_set_style_outline_width(x, 2, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_color(x, ui::color::accent, LV_STATE_FOCUS_KEY);
+  focus_ring(x);
   lv_obj_center(label(x, LV_SYMBOL_CLOSE, ui::font_small, ui::color::text));
   lv_obj_add_event_cb(x, on_clear_search, LV_EVENT_CLICKED, nullptr);
   control(x);
@@ -488,9 +523,7 @@ static void sort_button(lv_obj_t* header) {
   lv_obj_set_style_radius(b, 7, 0);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
   lv_obj_set_style_bg_color(b, ui::color::surface2, LV_STATE_PRESSED);
-  lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_color(b, ui::color::accent, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_pad(b, -2, LV_STATE_FOCUS_KEY);
+  focus_ring(b);
   lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(b, 5, 0);
@@ -543,6 +576,16 @@ static void build_list(lv_obj_t* root) {
     lv_obj_t* chev = label(r, LV_SYMBOL_RIGHT, ui::font_small, ui::color::text_faint);
     lv_obj_align(chev, LV_ALIGN_RIGHT_MID, -10, 0);
     first = r;
+  }
+
+  if (!*g_query && g_filter == F_ALL && g_start == 0 && found_count()) {
+    lv_obj_t* r = list_row(g_list);
+    lv_obj_add_event_cb(r, on_found_click, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* av = avatar_text(r, LV_SYMBOL_PLUS, 32, ui::color::surface2, ui::color::accent, ui::font_body);
+    lv_obj_align(av, LV_ALIGN_LEFT_MID, 4, 0);
+    char t[40];
+    snprintf(t, sizeof t, g_nfound == 1 ? "1 nœud découvert" : "%d nœuds découverts", g_nfound);
+    row_text(r, t, "Entendus, pas encore ajoutés", 24);
   }
 
   if (g_nsel == 0) {
@@ -601,8 +644,11 @@ static void build(View v) {
   else build_view(v, g_root);
   // Kit widgets don't scroll themselves into view when the trackball focuses them.
   lv_group_t* g = ui::group();
-  for (uint32_t i = 0; i < lv_group_get_obj_count(g); i++)
-    lv_obj_add_flag(lv_group_get_obj_by_index(g, i), LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+  for (uint32_t i = 0; i < lv_group_get_obj_count(g); i++) {
+    lv_obj_t* o = lv_group_get_obj_by_index(g, i);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_USER_1)) ui::solid_focus(o);
+  }
   lv_obj_t* f = lv_group_get_focused(g);
   if (f) lv_obj_scroll_to_view_recursive(f, LV_ANIM_OFF);
 }
@@ -642,7 +688,7 @@ static bool on_back() {
   }
   View to = V_LIST;
   switch (g_view) {
-    case V_STATUS: case V_TRACE: case V_LOGIN: case V_QR: to = V_DETAIL; break;
+    case V_STATUS: case V_TRACE: case V_LOGIN: case V_QR: case V_TELEMETRY: case V_PATH: case V_CONSOLE: to = V_DETAIL; break;
     case V_DETAIL: case V_ME: if (g_direct) return false; to = V_LIST; break;
     default: break;
   }
@@ -652,11 +698,27 @@ static bool on_back() {
 }
 
 static void on_mesh(const mesh_api::Event& ev, void*) {
-  if (ev.type == mesh_api::EV_CONTACT && ev.contact && ev.is_new) {
-    if (!g_new_count) { snprintf(g_new_name, sizeof g_new_name, "%s", ev.contact->name); g_new_type = ev.contact->type; }
-    g_new_count++;
-    g_new_at = sys::millis();
-    g_dirty = true;
+  if (ev.type == mesh_api::EV_CONTACT && ev.contact) {
+    Contact stored;
+    bool kept = nodes_mesh::contact_find(ev.contact->pub_key, 32, stored);
+    // EV_CONTACT also fires for nodes MeshCore did not store: never announce those as added.
+    bool news = kept ? ev.is_new : found_note(*ev.contact);
+    if (news && !kept && mesh_api::contact_count() >= mesh_api::contact_max()) {
+      if (!g_full_told) ui::toast("Carnet plein : les nouveaux nœuds ne sont plus ajoutés", ui::Toast::Warn);
+      g_full_told = true;
+      news = false;
+      g_dirty = true;
+    }
+    if (news) {
+      if (!g_new_count) {
+        snprintf(g_new_name, sizeof g_new_name, "%s", ev.contact->name);
+        g_new_type = ev.contact->type;
+        g_new_unstored = !kept;
+      }
+      g_new_count++;
+      g_new_at = sys::millis();
+      g_dirty = true;
+    }
   }
   views_on_event(ev);
 }
@@ -671,7 +733,9 @@ static void bg_loop() {
   views_loop();
   if (g_new_count && sys::millis() - g_new_at > 1200) {   // a quiet moment after a burst
     char t[64];
-    if (g_new_count == 1) {
+    if (g_new_count == 1 && g_new_unstored) {
+      snprintf(t, sizeof t, "Découvert, non ajouté : %s", g_new_name);
+    } else if (g_new_count == 1) {
       static const char* W[] = {"Nouveau contact", "Nouveau contact", "Nouveau répéteur", "Nouveau salon", "Nouveau capteur"};
       snprintf(t, sizeof t, "%s : %s", W[g_new_type < 5 ? g_new_type : 0], g_new_name);
     } else {

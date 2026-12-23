@@ -59,6 +59,9 @@ static mesh_api::StatusFn g_status_fn;
 static void* g_status_ctx;
 static bool g_status_room;
 static uint32_t g_login_due;
+static uint32_t g_cli_due;
+static uint8_t g_cli_key[32];
+static const char* g_cli_reply;
 static LoginFn g_login_fn;
 static void* g_login_ctx;
 static bool g_login_ok, g_login_admin;
@@ -76,6 +79,7 @@ void loop() {
     static mesh_api::Contact c;
     memset(&c, 0, sizeof c);
     snprintf(c.name, sizeof c.name, "BE-BRU-Cinquantenaire");
+    c.pub_key[0] = 0xC1; c.pub_key[1] = 0x9A;
     c.type = mesh_api::TYPE_REPEATER;
     mesh_api::Event ev{};
     ev.type = mesh_api::EV_CONTACT; ev.contact = &c; ev.is_new = true; ev.hops = 2;
@@ -109,6 +113,15 @@ void loop() {
     mesh_api::StatusFn fn = g_status_fn;
     g_status_fn = nullptr;
     fn(true, d, len, g_status_ctx);
+  }
+  if (g_cli_due && (int32_t)(now - g_cli_due) >= 0) {
+    g_cli_due = 0;
+    mesh_api::Contact c;
+    if (nodes_mesh::contact_find(g_cli_key, 32, c)) {
+      mesh_api::Event ev{};
+      ev.type = mesh_api::EV_CLI_REPLY; ev.contact = &c; ev.text = g_cli_reply;
+      mesh_api::sim_emit(ev);
+    }
   }
   if (g_login_fn && (int32_t)(now - g_login_due) >= 0) {
     LoginFn fn = g_login_fn;
@@ -161,6 +174,17 @@ bool login(const uint8_t key[32], const char* password, LoginFn fn, void* ctx) {
 }
 
 void login_cancel() { g_login_fn = nullptr; }
+
+bool send_cli(const uint8_t key[32], const char* command, uint32_t& timeout_ms) {
+  timeout_ms = 3000;
+  memcpy(g_cli_key, key, 32);
+  if (!strcmp(command, "reboot")) return true;   // a rebooting node never answers
+  g_cli_reply = !strcmp(command, "neighbors") ? "a31f09c2:118:7.5\n5c91de40:902:-3.25" :
+                !strcmp(command, "ver") ? "v1.19.0 (Build: 12-Dec-2026)" :
+                !strcmp(command, "clock sync") ? "OK - clock set: 14:00 - 20/12/2026 UTC" : "OK";
+  g_cli_due = sys::millis() + 800;
+  return true;
+}
 
 bool share_zero_hop(const uint8_t*) { return true; }
 
