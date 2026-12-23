@@ -213,7 +213,7 @@ static lv_obj_t* make_key(lv_obj_t* parent, App* a) {
   paint_label(key.letter, 166);
   lv_obj_align(key.letter, LV_ALIGN_TOP_LEFT, 6, 3);
   key.badge = count_badge(k, badge(a->id));
-  lv_obj_align(key.badge, LV_ALIGN_TOP_RIGHT, -1, 2);
+  lv_obj_align(key.badge, LV_ALIGN_TOP_RIGHT, 1, 0);
   // A running activity (wardrive, tracking...) lights a small dot, like a recording lamp.
   key.live = lv_obj_create(k);
   lv_obj_remove_style_all(key.live);
