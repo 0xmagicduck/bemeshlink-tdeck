@@ -9,6 +9,7 @@ extern App app_radio;
 extern App app_update;
 extern App app_settings;
 extern App app_gallery;   // hidden: design kit review
+extern App app_welcome;   // hidden: first-boot assistant
 
 // Launcher order.
 App* const APPS[] = {
@@ -21,5 +22,6 @@ App* const APPS[] = {
   &app_update,
   &app_settings,
   &app_gallery,
+  &app_welcome,
 };
 const int APP_COUNT = sizeof(APPS) / sizeof(APPS[0]);

@@ -7,7 +7,7 @@ namespace setui {
 
 enum Page : uint8_t {
   P_MAIN, P_WIFI, P_WIFI_JOIN, P_WIFI_API, P_RADIO, P_RADIO_CUSTOM, P_NODE, P_NODE_NAME,
-  P_BT, P_BT_PIN, P_DISPLAY, P_GPS, P_STORAGE, P_ABOUT, P_BATTERY, P_SOUND,
+  P_BT, P_BT_PIN, P_DISPLAY, P_GPS, P_STORAGE, P_ABOUT, P_BATTERY, P_SOUND, P_APPEAR, P_HOME,
 };
 
 // ---- navigation (settings.cpp) ----
@@ -55,8 +55,6 @@ void msg(lv_obj_t* label, const char* text, lv_color_t c);
 void stepper_limits(lv_obj_t* value, bool at_min, bool at_max);
 // Focus with the visible keyboard ring and bring it into view.
 void focus_restore(lv_obj_t* obj);
-// Call right after ui::confirm for irreversible actions: red confirm button, focus on "Annuler".
-void destructive_confirm();
 lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, lv_color_t c);
 
 // ---- pages ----
@@ -76,6 +74,8 @@ void build_storage();
 void build_about();
 void build_battery();
 void build_sound();
+void build_appearance();
+void build_home();
 // One line for the sounds: "Volume 6/10 · nuit 22:00-07:00".
 void sound_summary(char* out, size_t n);
 // One line for the battery: "68 % · ≈ 9 h 20 restantes", "En charge · 72 % · plein dans ≈ 1 h".

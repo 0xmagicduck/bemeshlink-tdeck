@@ -34,13 +34,8 @@ lv_obj_t* icon_button(lv_obj_t* parent, const char* symbol, lv_event_cb_t cb, vo
   return b;
 }
 
-// Sender colours: LVGL's material palette (lightened for the dark theme), never yellow, which is
-// reserved for the brand accent and our own bubbles.
-lv_color_t sender_color(const char* name) {
-  static const lv_palette_t P[] = {LV_PALETTE_LIGHT_BLUE, LV_PALETTE_PINK, LV_PALETTE_LIGHT_GREEN, LV_PALETTE_ORANGE,
-                                   LV_PALETTE_PURPLE, LV_PALETTE_CYAN, LV_PALETTE_RED, LV_PALETTE_TEAL};
-  return lv_palette_lighten(P[msg::color_index(name, 8)], 2);
-}
+// A person has the same colour as their avatar everywhere else.
+lv_color_t sender_color(const char* name) { return ui::avatar_color(name); }
 
 lv_obj_t* avatar(lv_obj_t* parent, const char* name, bool channel, int size) {
   lv_obj_t* a = lv_obj_create(parent);

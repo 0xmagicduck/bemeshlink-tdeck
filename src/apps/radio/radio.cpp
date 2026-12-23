@@ -489,10 +489,10 @@ static void filter_cb(lv_event_t*) { go(P_FILTER); }
 static constexpr int LIST_MAX = 24;
 static lv_style_t* row_style() {
   static lv_style_t st[3];
-  static bool init;
-  if (!init) {
-    init = true;
-    for (auto& s : st) lv_style_init(&s);
+  static int themed = -1;
+  if (themed != ui::theme::generation()) {
+    themed = ui::theme::generation();
+    for (auto& s : st) lv_style_reset(&s);
     lv_style_set_width(&st[0], lv_pct(100));
     lv_style_set_height(&st[0], 28);
     lv_style_set_pad_hor(&st[0], 8);

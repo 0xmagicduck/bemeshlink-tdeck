@@ -8,6 +8,7 @@
 #include "ui/ui.h"
 #include "core/net.h"
 #include "core/mesh_api.h"
+#include "core/settings.h"
 
 static uint32_t g_ms = 1000;
 uint32_t sim_millis() { return g_ms; }
@@ -80,6 +81,11 @@ int main(int argc, char** argv) {
   lv_indev_t* kp = lv_indev_create(); lv_indev_set_type(kp, LV_INDEV_TYPE_KEYPAD); lv_indev_set_read_cb(kp, keypad_read);
   lv_indev_t* tp = lv_indev_create(); lv_indev_set_type(tp, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(tp, touch_read);
   net::begin();
+  if (const char* e = getenv("BML_SET")) {   // saved integers, e.g. "accent=2,canvas=3"
+    std::string all = e;
+    for (char* kv = strtok(&all[0], ","); kv; kv = strtok(nullptr, ","))
+      if (char* eq = strchr(kv, '=')) { *eq = 0; settings::set_int(kv, atoi(eq + 1)); }
+  }
   ui::begin();
   run_ms(getenv("BML_BOOT_MS") ? atoi(getenv("BML_BOOT_MS")) : 2400);  // past the boot animation (gone by 2300 ms)
 

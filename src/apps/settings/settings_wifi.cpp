@@ -154,8 +154,7 @@ static void forget_cb(lv_event_t*) {
     net::connect("", "");   // shortcut: net has no forget(); an empty SSID clears the saved pair
     ui::toast("Réseau oublié", ui::Toast::Ok);
     go(P_WIFI);
-  }, nullptr);
-  destructive_confirm();
+  }, nullptr, true);
 }
 
 void build_wifi() {

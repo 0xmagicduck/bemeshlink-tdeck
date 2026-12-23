@@ -70,6 +70,7 @@ static lv_obj_t* new_screen(lv_obj_t** root_out) {
 // 150 KB redraw that stalls the mesh loop, and a three-frame slide reads as a stutter.
 static void show(App* app) {
   lv_group_remove_all_objs(g_group);
+  theme::force_dark(app && strcmp(app->id, "map") == 0);   // map tiles are dark
   lv_obj_t* root;
   lv_obj_t* scr = new_screen(&root);
   bar_set_home(app == nullptr);
@@ -95,6 +96,7 @@ void open(const char* id, const char* arg) {
   App* a = find_app(id);
   if (!a || g_depth >= (int)(sizeof g_stack / sizeof g_stack[0])) return;
   if (current() == a) return;
+  if (!g_depth) home_opened(a->id);
   leave_current();
   g_stack[g_depth++] = a;
   show(a);
@@ -247,6 +249,16 @@ void set_activity(const char* id, const char* text) {
   Badge* b = badge_slot(id, true);
   if (!b) return;
   snprintf(b->activity, sizeof b->activity, "%s", text ? text : "");
+}
+
+void theme_changed() {
+  if (!g_bar) return;
+  lv_obj_delete(g_bar);
+  build_bar();
+  bar_set_home(current() == nullptr);
+  refresh_bar();
+  lv_obj_set_style_bg_color(lv_screen_active(), color::bg, 0);
+  lv_obj_set_style_text_color(lv_screen_active(), color::text, 0);
 }
 
 // ---------------- boot animation and screen-off veil ----------------

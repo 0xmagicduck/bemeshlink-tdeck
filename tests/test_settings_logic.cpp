@@ -99,6 +99,10 @@ int main() {
   assert(!strncmp(b, "meshcore://contact/add?name=Caf%C3%A9%20%26%20Co&public_key=a0a1a2", 66));
   assert(!strcmp(b + strlen(b) - 7, "&type=1"));
 
+  // factory name = first 4 bytes of the key in hex, either case
+  assert(is_default_name("A0A1A2A3", key) && is_default_name("a0a1a2a3", key));
+  assert(!is_default_name("A0A1A2", key) && !is_default_name("Marie Ixelles", key) && !is_default_name("A0A1A2A4", key));
+
   // API base
   assert(normalize_base_url("https://bemeshlink.app/", b, sizeof b) && !strcmp(b, "https://bemeshlink.app"));
   assert(normalize_base_url("http://10.0.20.10:8081", b, sizeof b) && !strcmp(b, "http://10.0.20.10:8081"));

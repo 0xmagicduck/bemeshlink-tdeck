@@ -170,10 +170,10 @@ static lv_obj_t* make_bubble(lv_obj_t* parent, const Msg& m, bool cont) {
 
   // Shared styles: bubbles are the bulk of the chat's LVGL objects (internal RAM).
   static lv_style_t st_base, st_out, st_focus_in, st_focus_out;
-  static bool styled;
-  if (!styled) {
-    styled = true;
-    lv_style_init(&st_base);
+  static int styled = -1;
+  if (styled != ui::theme::generation()) {
+    styled = ui::theme::generation();
+    lv_style_reset(&st_base);
     lv_style_set_width(&st_base, LV_SIZE_CONTENT);
     lv_style_set_height(&st_base, LV_SIZE_CONTENT);
     lv_style_set_max_width(&st_base, BUBBLE_W);
@@ -186,13 +186,13 @@ static lv_obj_t* make_bubble(lv_obj_t* parent, const Msg& m, bool cont) {
     lv_style_set_bg_color(&st_base, ui::color::surface);
     lv_style_set_layout(&st_base, LV_LAYOUT_FLEX);
     lv_style_set_flex_flow(&st_base, LV_FLEX_FLOW_COLUMN);
-    lv_style_init(&st_out);
+    lv_style_reset(&st_out);
     lv_style_set_bg_color(&st_out, ui::color::accent);
-    lv_style_init(&st_focus_in);
+    lv_style_reset(&st_focus_in);
     lv_style_set_outline_width(&st_focus_in, 2);
     lv_style_set_outline_pad(&st_focus_in, 2);
     lv_style_set_outline_color(&st_focus_in, ui::color::accent);
-    lv_style_init(&st_focus_out);
+    lv_style_reset(&st_focus_out);
     lv_style_set_outline_color(&st_focus_out, ui::color::text);
   }
   lv_obj_t* b = lv_obj_create(wrap);
@@ -620,13 +620,13 @@ static void open_qr() {
   lv_obj_remove_style_all(frame);
   lv_obj_set_size(frame, mod * px, mod * px);
   lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(frame, ui::color::text, 0);
+  lv_obj_set_style_bg_color(frame, ui::color::paper, 0);
   lv_obj_set_style_radius(frame, 6, 0);
   lv_obj_remove_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_t* q = lv_qrcode_create(frame);
   lv_qrcode_set_size(q, (mod - 4) * px);   // exact: lv_qrcode then keeps the smallest version, larger modules
-  lv_qrcode_set_dark_color(q, ui::color::bg);
-  lv_qrcode_set_light_color(q, ui::color::text);
+  lv_qrcode_set_dark_color(q, lv_color_black());
+  lv_qrcode_set_light_color(q, ui::color::paper);
   lv_qrcode_update(q, g_qr_url, (uint32_t)len);
   lv_obj_center(q);
 
