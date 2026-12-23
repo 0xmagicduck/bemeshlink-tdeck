@@ -23,6 +23,10 @@ uint16_t screen_timeout_s(); // 0 = never
 void set_screen_timeout_s(uint16_t s);
 void screen_wake();          // call on any input; restores the backlight
 bool screen_on();
+void screen_off();           // now, without waiting for the timeout; any input wakes it
+// Night screen: inside the night hours of Réglages > Sons, brightness 3/16 at most and a faint keyboard.
+bool night_dim();
+void set_night_dim(bool on);
 void reboot();
 void shutdown();             // deep sleep until the trackball is pressed
 void debug_fake_mv(uint16_t mv);   // console only: 0 = real reading
