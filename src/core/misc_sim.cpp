@@ -43,8 +43,8 @@ void set_screen_timeout_s(uint16_t s) { g_t = s; }
 void screen_wake() {}
 bool screen_on() { return true; }
 void tick() {}
-void reboot() {}
-void shutdown() {}
+void reboot() { flush(); }
+void shutdown() { flush(); }
 }
 
 namespace settings {

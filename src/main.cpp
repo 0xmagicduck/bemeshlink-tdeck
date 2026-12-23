@@ -15,6 +15,7 @@
 #include "core/power.h"
 #include "core/mesh_api.h"
 #include "core/settings.h"
+#include "core/mesh_bridge.h"
 #include "core/sys_logic.h"
 
 namespace mesh_api { void attach(); }
@@ -84,6 +85,8 @@ void setup() {
   sensors.begin();
   the_mesh.applyGpsPrefs();
   mesh_api::attach();
+  power::at_off([] { MeshApiBridge::flush_contacts(); });
+  mesh_reboot_tap = power::flush;   // apps register their own saves with power::at_off
 
   STAGE("net");
   net::begin();

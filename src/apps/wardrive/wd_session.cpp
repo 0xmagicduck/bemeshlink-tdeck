@@ -2,6 +2,7 @@
 #include "wardrive_mesh.h"
 #include "core/mesh_api.h"
 #include "core/net.h"
+#include "core/power.h"
 #include "core/settings.h"
 #include "core/sound.h"
 #include "core/sys.h"
@@ -532,6 +533,7 @@ void boot() {
   q_boot();
   load_session();
   mesh_api::subscribe(on_event, nullptr);
+  power::at_off([] { if (g_running) { rx_flush(true); save_session(); } });   // the session resumes at boot
   if (settings::get_int("wd_run", 0)) {   // rebooted mid-session (power cut in the car): carry on
     cov_from_trail();
     g_running = true;

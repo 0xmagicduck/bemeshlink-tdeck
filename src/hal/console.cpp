@@ -77,7 +77,7 @@ static void run(char* cmd) {
     memset(g_perf_us, 0, sizeof g_perf_us);
     g_perf_loops = g_perf_max_us = 0;
   }
-  else if (!strcmp(cmd, "reboot")) ESP.restart();
+  else if (!strcmp(cmd, "reboot")) power::reboot();
   else { Serial.printf("@@ERR unknown '%s'\n", cmd); return; }
   Serial.println("@@OK");
 }

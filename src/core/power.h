@@ -23,8 +23,15 @@ uint16_t screen_timeout_s(); // 0 = never
 void set_screen_timeout_s(uint16_t s);
 void screen_wake();          // call on any input; restores the backlight
 bool screen_on();
-void reboot();
+void reboot();               // both flush() first
 void shutdown();             // deep sleep until the trackball is pressed
+
+// Pending writes to save before a reboot or power off: apps register once, from their boot().
+// Hooks run on the main loop, must be quick, and must not register others.
+inline void (*g_off_hooks[8])();
+inline int g_off_n;
+inline void at_off(void (*fn)()) { if (g_off_n < 8) g_off_hooks[g_off_n++] = fn; }
+inline void flush() { for (int i = 0; i < g_off_n; i++) g_off_hooks[i](); }
 void debug_fake_mv(uint16_t mv);   // console only: 0 = real reading
 void tick();                 // main loop: screen timeout
 }  // namespace power
