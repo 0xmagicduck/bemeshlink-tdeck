@@ -338,31 +338,33 @@ int parse_nodes(const char* json, size_t len, Node* out, int max, int& next_offs
   next_offset = -1;
   int added = 0;
   char key[24];
-  bool first = true;
-  if (!j.obj()) return 0;
+  bool first = true, complete = false;
+  // a cut body or a captive portal's page must not pass for an empty list
+  if (J{json, json + len}.skip() == false || !j.obj()) return -1;
   while (j.member(key, sizeof key, first)) {
-    if (strcmp(key, "data") != 0) { if (!j.skip()) return added; continue; }
+    if (strcmp(key, "data") != 0) { if (!j.skip()) return -1; continue; }
     bool f2 = true;
-    if (!j.obj()) return added;
+    if (!j.obj()) return -1;
     while (j.member(key, sizeof key, f2)) {
       if (!strcmp(key, "items")) {
         bool f3 = true;
-        if (!j.arr()) return added;
+        if (!j.arr()) return -1;
         while (j.elem(f3)) {
           Node n;
           if (parse_node(j, n) && added < max) out[added++] = n;   // no position: skipped
         }
+        complete = true;
       } else if (!strcmp(key, "next_offset")) {
         double v;
         if (j.null()) next_offset = -1;
         else if (j.num(v)) next_offset = (int)v;
-        else return added;
+        else return -1;
       } else if (!j.skip()) {
-        return added;
+        return -1;
       }
     }
   }
-  return added;
+  return complete ? added : -1;
 }
 
 int parse_manifest(const char* json, size_t len, Region* out, int max) {
