@@ -117,7 +117,7 @@ void station_name(const uint8_t* id, int len, bool relay, char* out, size_t n) {
 }
 
 void report_name(const uint8_t* id, int len, char* out, size_t n) {
-  if (!hash_name(id, len, true, out, n)) out[0] = 0;
+  if (!hash_name(id, len, len < 4 || len == 32, out, n)) out[0] = 0;   // 4 bytes: an advert's author, any type
 }
 
 void open_node(const uint8_t* id, int len) {
@@ -393,8 +393,10 @@ void message() {
   uint32_t now = radio::clock_ms();
   char best[48] = "";
   if (g_d->scan.n) report_name(g_d->scan.hit[0].key, 32, best, sizeof best);
-  // the channel adds "name: " in front, within MeshCore's 160 bytes
-  radio::report_message(g_msg, sizeof g_msg, g_d->scan, best, g_d->nb.count(), g_d->day.stats(now));
+  // the channel adds "name: " in front, within MeshCore's 160 bytes; a longer text would be cut on air
+  size_t room = 159 - strlen(mesh_api::self().name);
+  radio::report_message(g_msg, room < sizeof g_msg ? room : sizeof g_msg, g_d->scan, best, g_d->nb.count(),
+                        g_d->day.stats(now));
 }
 
 void send_cb(bool yes, void* ctx) {
@@ -622,13 +624,10 @@ void build(Page p, lv_obj_t* root) {
     case P_SCAN: {
       lv_obj_t* h = ui::header(root, "Qui m'entend");
       w.chip_l = lv_obj_get_child(chip(h, "Scanner", chip_cb), 0);
-      lv_obj_t* col = scroll_col(root, 4, 2);
-      w.status = text(col, "", ui::font_small, ui::color::text_faint);
-      lv_obj_set_style_pad_hor(w.status, 8, 0);
-      w.list = plain(col);
-      lv_obj_set_width(w.list, lv_pct(100));
-      lv_obj_set_flex_grow(w.list, 1);
-      lv_obj_set_flex_flow(w.list, LV_FLEX_FLOW_COLUMN);
+      w.status = text(root, "", ui::font_small, ui::color::text_faint);
+      lv_obj_set_style_pad_hor(w.status, ui::PAD, 0);
+      lv_obj_set_style_pad_top(w.status, 4, 0);
+      w.list = ui::column(root);
       w.shown = -1;
       w.was_scanning = g_scanning;
       break;
@@ -647,6 +646,7 @@ void refresh(Page p) {
   if (p == P_SCAN) refresh_scan();
   else if (p == P_DAY) refresh_day();
   else if (p == P_NEIGH) {
+    if (!w.nrows && g_d->nb.count()) { go(P_NEIGH); return; }
     for (int k = 0; k < w.nrows; k++) {
       char det[96];
       neigh_detail(g_d->nb.e[w.row_idx[k]], det, sizeof det);

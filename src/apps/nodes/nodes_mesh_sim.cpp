@@ -152,7 +152,8 @@ bool request_status(const uint8_t key[32], mesh_api::StatusFn fn, void* ctx) {
 
 bool login(const uint8_t key[32], const char* password, LoginFn fn, void* ctx) {
   (void)key;
-  g_login_ok = strcmp(password, "faux") != 0;   // sim scenes test the refusal with "faux"
+  // sim scenes test the refusal with "faux"; BML_RADIO_LOCKED = a repeater that wants a password
+  g_login_ok = strcmp(password, "faux") != 0 && !(getenv("BML_RADIO_LOCKED") && !*password);
   g_login_admin = strcmp(password, "admin") == 0;
   g_login_fn = fn;
   g_login_ctx = ctx;

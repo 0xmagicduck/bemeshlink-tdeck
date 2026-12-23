@@ -339,7 +339,8 @@ Repeater* find_or_add(const wd::Heard& h) {
   if (!g_reps) return nullptr;
   for (int i = 0; i < g_nreps; i++) {
     Repeater& r = g_reps[i];
-    bool same = h.disc && r.key_len ? !memcmp(r.key, h.key, r.key_len)
+    // has_remote: the key came from a discovery answer; else it is only a guess from the contacts
+    bool same = h.disc && r.has_remote ? !memcmp(r.key, h.key, r.key_len)
                 : h.disc            ? wd::id_of_key(r.id, h.key, 32)
                 : r.key_len         ? wd::id_of_key(h.id, r.key, r.key_len)
                                     : wd::same_id(h.id, r.id);

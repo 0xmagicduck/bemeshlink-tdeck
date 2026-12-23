@@ -109,6 +109,10 @@ static void report() {
   Scan none;
   report_message(m, sizeof m, none, nullptr, 3, d.stats(60000));
   assert(!strcmp(m, "Relevé BeMeshLink : 3 relais entendus. Bruit -117 dBm, canal 50,0 % sur 1 h."));
+  // a long repeater name is shortened so the figures at the end still go out
+  report_message(m, sizeof m, s, "BE-BRU-Schaerbeek-Toit RPT \xC3\xA9\xC3\xA9\xC3\xA9", 1, d.stats(60000));
+  assert(strlen(m) < sizeof m && strstr(m, "le mieux BE-BRU-S"));
+  assert(strstr(m, "canal 50,0 % sur 1 h.") && strstr(m, "(SNR 5,2/6,5 dB)"));
   // cut between characters, never inside one
   for (size_t max = 1; max < 40; max++) {
     char t[40];

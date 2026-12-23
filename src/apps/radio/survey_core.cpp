@@ -265,21 +265,27 @@ std::string report_json(const ReportInfo& in, const Scan& scan, const Neighbours
 
 int report_message(char* out, size_t max, const Scan& scan, const char* best_name, int neighbours, const DayStats& d) {
   if (!max) return 0;
-  char a[16], b[16], c[16], head[160];
-  if (scan.n) {
-    const ScanHit& h = scan.hit[0];
-    snprintf(head, sizeof head, "%d répéteur%s m'entend%s, le mieux %.40s (SNR %s/%s dB)", scan.n, scan.n > 1 ? "s" : "",
-             scan.n > 1 ? "ent" : "", best_name && *best_name ? best_name : "inconnu", fmt_dec(a, sizeof a, h.there, 1),
-             fmt_dec(b, sizeof b, h.here, 1));
-  } else {
-    snprintf(head, sizeof head, "%d relais entendu%s", neighbours, neighbours > 1 ? "s" : "");
-  }
+  char a[16], b[16], c[16], head[160], full[256];
   char tail[80] = "";
   size_t t = 0;
   if (d.noise_avg) t += snprintf(tail, sizeof tail, " Bruit %d dBm,", d.noise_avg);
   snprintf(tail + t, sizeof tail - t, " canal %s %% sur %d h.", fmt_dec(c, sizeof c, d.load_avg, 1), (d.slots + 3) / 4);
-  char full[256];
-  snprintf(full, sizeof full, "Relevé BeMeshLink : %s.%s", head, tail);
+  const char* who = best_name && *best_name ? best_name : "inconnu";
+  int keep = (int)strnlen(who, 40);
+  for (;;) {   // too long for one message: the repeater's name gives way, not the figures
+    while (keep > 0 && ((uint8_t)who[keep] & 0xC0) == 0x80) keep--;
+    if (scan.n) {
+      const ScanHit& h = scan.hit[0];
+      snprintf(head, sizeof head, "%d répéteur%s m'entend%s, le mieux %.*s (SNR %s/%s dB)", scan.n, scan.n > 1 ? "s" : "",
+               scan.n > 1 ? "ent" : "", keep, who, fmt_dec(a, sizeof a, h.there, 1), fmt_dec(b, sizeof b, h.here, 1));
+    } else {
+      snprintf(head, sizeof head, "%d relais entendu%s", neighbours, neighbours > 1 ? "s" : "");
+    }
+    snprintf(full, sizeof full, "Relevé BeMeshLink : %s.%s", head, tail);
+    int over = (int)strlen(full) - (int)(max - 1);
+    if (over <= 0 || !scan.n || keep <= 8) break;
+    keep -= over < keep - 8 ? over : keep - 8;
+  }
   size_t n = strlen(full);
   if (n >= max) {
     n = max - 1;

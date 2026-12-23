@@ -15,8 +15,5 @@ bool request_status(const uint8_t pub_key[32], mesh_api::StatusFn fn, void* ctx)
 // mesh_api::send_control (zero-hop), answered in the simulator.
 bool send_discovery(const uint8_t* req, int len);
 float tx_duty_pct();               // our transmit airtime over the last hour (radio.cpp)
-// mesh_api::send_control (zero-hop), answered in the simulator.
-bool send_discovery(const uint8_t* req, int len);
-float tx_duty_pct();               // our transmit airtime over the last hour (radio.cpp)
 void demo_tick();                  // simulator: plays sample traffic; device: nothing
 }  // namespace radio

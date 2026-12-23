@@ -116,8 +116,8 @@ static void lt_reply(bool ok, const uint8_t* data, int len, void* ctx) {
   } else {
     g_lt.res[i] = LT_LOST;
   }
-  if (!g_lt.ok && g_lt.sent >= LT_GIVE_UP) lt_lock();
-  else if (g_lt.sent >= g_lt.total) g_lt.running = false;
+  // the login worked, so silence is the link, not the password: stop transmitting, keep the result
+  if (g_lt.sent >= g_lt.total || (!g_lt.ok && g_lt.sent >= LT_GIVE_UP)) g_lt.running = false;
   else g_lt.next_ms = now + 2500;
   g_lt_dirty = true;
 }
@@ -1051,14 +1051,19 @@ static void refresh_link() {
     fmt_uptime(b, sizeof b, g_lt.st.uptime_s);
     lv_label_set_text(w.lt_up, b);
   }
-  if (g_lt.path_len < 0) snprintf(b, sizeof b, "Chemin inconnu : chaque requête est diffusée partout, %d seulement.", g_lt.total);
+  if (!g_lt.running && !g_lt.login && !g_lt.ok && g_lt.sent >= LT_GIVE_UP && g_lt.sent < g_lt.total)
+    snprintf(b, sizeof b, "Arrêté après %d requêtes sans réponse.", g_lt.sent);
+  else if (g_lt.path_len < 0) snprintf(b, sizeof b, "Chemin inconnu : chaque requête est diffusée partout, %d seulement.", g_lt.total);
   else if (g_lt.path_len > 0) snprintf(b, sizeof b, "Via %d relais : les SNR sont ceux du dernier saut.", g_lt.path_len);
   else snprintf(b, sizeof b, "%d requêtes d'état, espacées de 2,5 s.", g_lt.total);
   lv_label_set_text(w.lt_foot, b);
   bool busy = g_lt.running || g_lt.login;
   lv_label_set_text(w.lt_state, g_lt.login ? "connexion…" : g_lt.running ? "réponses · en cours" : "réponses · terminé");
   lv_label_set_text(w.lt_btn_l, busy ? "Arrêter" : "Relancer");
-  for (int i = g_lt.total; i < LT_N; i++) lv_obj_add_flag(w.lt_cells[i], LV_OBJ_FLAG_HIDDEN);
+  for (int i = 0; i < LT_N; i++) {   // the login can learn a path and raise the total: show them again
+    if (i < g_lt.total) lv_obj_remove_flag(w.lt_cells[i], LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(w.lt_cells[i], LV_OBJ_FLAG_HIDDEN);
+  }
   g_lt_dirty = false;
 }
 
