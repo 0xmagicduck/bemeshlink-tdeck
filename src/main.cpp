@@ -14,6 +14,8 @@
 #include "core/net.h"
 #include "core/power.h"
 #include "core/mesh_api.h"
+#include "core/settings.h"
+#include "core/sys_logic.h"
 
 namespace mesh_api { void attach(); }
 
@@ -63,8 +65,13 @@ void setup() {
   store.begin();
   STAGE("mesh");
   the_mesh.begin();
-  if (the_mesh.getNodePrefs()->ble_pin == 0) the_mesh.setBLEPin(BLE_PIN_CODE);
-  else the_mesh.setBLEPin(the_mesh.getNodePrefs()->ble_pin);
+  NodePrefs* prefs = the_mesh.getNodePrefs();
+  if (syslogic::needs_new_pin(prefs->ble_pin, BLE_PIN_CODE, settings::get_int("pin_drawn", 0))) {
+    prefs->ble_pin = fast_rng.nextInt(100000, 1000000);   // shown in Réglages > Bluetooth
+    the_mesh.savePrefs();
+  }
+  settings::set_int("pin_drawn", 1);
+  the_mesh.setBLEPin(prefs->ble_pin);
   const char* ble_name = the_mesh.getNodePrefs()->ble_name[0] ? the_mesh.getNodePrefs()->ble_name
                                                               : the_mesh.getNodePrefs()->node_name;
   STAGE("ble");
