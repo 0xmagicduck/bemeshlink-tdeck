@@ -76,15 +76,16 @@ class UiListener : public MeshEventListener {
 static UiListener g_listener;
 
 // Pending status requests from the UI, matched on the first 4 key bytes like MyMesh does.
-struct PendingStatus { uint8_t key[4]; StatusFn fn; void* ctx; uint32_t until; };
+struct PendingStatus { uint8_t key[4]; uint32_t tag; StatusFn fn; void* ctx; uint32_t until; };
 static PendingStatus g_status[4];
 
 static bool on_response(const ContactInfo& contact, const uint8_t* data, uint8_t len) {
   for (auto& p : g_status) {
-    if (p.fn && memcmp(p.key, contact.id.pub_key, 4) == 0) {
+    // the reply starts with our request's tag: a late answer to an earlier request is not this one's
+    if (p.fn && len >= 4 && memcmp(p.key, contact.id.pub_key, 4) == 0 && memcmp(data, &p.tag, 4) == 0) {
       StatusFn fn = p.fn;
       p.fn = nullptr;
-      fn(true, data + 4, len > 4 ? len - 4 : 0, p.ctx);
+      fn(true, data + 4, len - 4, p.ctx);
       return true;
     }
   }
@@ -310,7 +311,7 @@ bool request_status(const uint8_t key[32], StatusFn fn, void* ctx) {
   uint32_t tag, est;
   if (m.sendRequest(*c, REQ_TYPE_GET_STATUS, tag, est) == MSG_SEND_FAILED) return false;
   memcpy(slot->key, key, 4);
-  slot->fn = fn; slot->ctx = ctx;
+  slot->tag = tag; slot->fn = fn; slot->ctx = ctx;
   slot->until = millis() + est + 5000;
   return true;
 }
