@@ -346,7 +346,9 @@ bool parse_bottlenecks(const char* body, size_t n, const Directory& dir, Provinc
       jr::str(jr::get(it, "pk"), pk, sizeof pk);
       const DirEntry* e = dir_find(dir, key_id(pk));
       if (!e || strcmp(e->area, p.area)) continue;
-      (pass ? p.single : p.busy)[count++] = {e->id, fnum(jr::get(it, pass ? "n_cut" : "duty_24h"))};
+      Neck& neck = (pass ? p.single : p.busy)[count++];   // GCC 13 rejects a braced list here
+      neck.id = e->id;
+      neck.value = fnum(jr::get(it, pass ? "n_cut" : "duty_24h"));
     }
   }
   return true;
