@@ -10,7 +10,7 @@ namespace mesh_api { void sim_emit(const Event& ev); }
 
 namespace radio {
 
-static const uint32_t kOffset = 15 * 60000;   // the sim starts with 15 min of history behind it
+static const uint32_t kOffset = 22 * 3600000u;   // the sim starts with most of a day behind it
 static int64_t g_fake = -1;                   // clock override while seeding the past
 static uint32_t g_seed = 12345;
 
@@ -18,7 +18,7 @@ uint32_t clock_ms() { return g_fake >= 0 ? (uint32_t)g_fake : sim_millis() + kOf
 // The simulator's mesh clock is frozen; run one that follows the (possibly rewound) history clock.
 uint32_t epoch_now() { return mesh_api::now() - (kOffset + 1000) / 1000 + clock_ms() / 1000; }
 uint32_t tx_airtime_total_ms() { return clock_ms() / 72; }   // about 1.4 % duty cycle
-int noise_floor_dbm() { return -117; }
+int noise_floor_dbm() { return (int)(-116 + 3 * sin(clock_ms() / 5.0e6)); }
 int gps_sats_in_view() { return 4; }
 
 static uint32_t rnd() { g_seed = g_seed * 1103515245u + 12345u; return (g_seed >> 8) & 0xFFFF; }
@@ -79,12 +79,44 @@ static int g_req_n;
 
 bool request_status(const uint8_t*, mesh_api::StatusFn fn, void* ctx) {
   if (g_req.fn) return false;
-  bool ok = ++g_req_n % 5 != 3;
+  bool ok = ++g_req_n % 5 != 3 && !getenv("BML_RADIO_LOCKED");   // a repeater that ignores us
   g_req = {fn, ctx, sim_millis() + (ok ? 300 + rnd() % 600 : 6000), ok};
   return true;
 }
 
+// Three repeaters answer a discovery request, one after the other.
+static struct { uint32_t at, tag; int contact; float here, there; } g_disc[3];
+
+bool send_discovery(const uint8_t* req, int len) {
+  if (len < 6 || getenv("BML_RADIO_QUIET")) return true;
+  static const struct { int contact; float here, there; } r[] = {{1, 6.5f, 5.25f}, {3, -2.25f, -4.0f}, {4, 2.0f, 3.5f}};
+  for (int i = 0; i < 3; i++) {
+    g_disc[i] = {sim_millis() + 700 + 900u * i, 0, r[i].contact, r[i].here, r[i].there};
+    memcpy(&g_disc[i].tag, req + 2, 4);
+  }
+  return true;
+}
+
+static void answer_discovery() {
+  for (auto& d : g_disc) {
+    mesh_api::Contact c;
+    if (!d.at || (int32_t)(sim_millis() - d.at) < 0 || !mesh_api::contact_at(d.contact, c)) continue;
+    d.at = 0;
+    uint8_t p[38] = {0x92, (uint8_t)(int8_t)(d.there * 4)};
+    memcpy(p + 2, &d.tag, 4);
+    memcpy(p + 6, c.pub_key, 32);
+    mesh_api::Event ev{};
+    ev.type = mesh_api::EV_CONTROL;
+    ev.raw = p;
+    ev.raw_len = sizeof p;
+    ev.snr = d.here;
+    ev.rssi = -95 + d.here;
+    mesh_api::sim_emit(ev);
+  }
+}
+
 void demo_tick() {
+  answer_discovery();
   static bool quiet = getenv("BML_RADIO_QUIET") != nullptr;   // empty-state scenes
   if (quiet) return;
   static bool seeded;
@@ -92,7 +124,7 @@ void demo_tick() {
   static int kind;
   if (!seeded) {
     seeded = true;
-    for (uint32_t t = 2000; t < kOffset; t += 3000 + rnd() % 6000) {
+    for (uint32_t t = 2000; t < kOffset; t += 3000 + rnd() % 6000 + (uint32_t)(7000 * (1 + sin(t / 6.0e6)))) {
       g_fake = t;
       emit_frame(t, kind++);
     }
