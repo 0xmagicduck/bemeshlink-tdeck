@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <driver/gpio.h>
 #include <esp_sleep.h>
 #include "power.h"
 #include "settings.h"
@@ -144,11 +145,25 @@ void tick() {
   apply_cpu();
 }
 
-void reboot() { ESP.restart(); }
+void reboot() {
+  flush();
+  ESP.restart();
+}
 
 void shutdown() {
+  flush();
   hal::backlight(0);
   kbd_write(0);
+  // Off must be off: the radio would otherwise keep receiving, and the peripherals stay powered.
+  radio_driver.powerOff();
+  Serial1.end();   // GPS
+  pinMode(PIN_PERF_POWERON, OUTPUT);
+  digitalWrite(PIN_PERF_POWERON, LOW);
+  gpio_hold_en((gpio_num_t)PIN_PERF_POWERON);   // released by TDeckBoard::begin()
+  gpio_deep_sleep_hold_en();
+  // Shutting down by clicking the trackball: wait for the release, or the same press wakes us.
+  pinMode(PIN_USER_BTN, INPUT_PULLUP);
+  for (uint32_t t = millis(); digitalRead(PIN_USER_BTN) == LOW && millis() - t < 5000;) delay(20);
   esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_USER_BTN, 0);
   esp_deep_sleep_start();
 }

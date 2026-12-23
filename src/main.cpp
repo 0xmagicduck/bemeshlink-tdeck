@@ -3,6 +3,7 @@
 #include <SPIFFS.h>
 #include <Wire.h>
 #include <new>
+#include <esp_task_wdt.h>
 #include <lvgl.h>
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/esp32/SerialBLEInterface.h>
@@ -10,10 +11,14 @@
 #include "MyMesh.h"
 #include "hal/hal.h"
 #include "ui/ui.h"
+#include "ui/recovery.h"
 #include "core/storage.h"
 #include "core/net.h"
 #include "core/power.h"
 #include "core/mesh_api.h"
+#include "core/settings.h"
+#include "core/mesh_bridge.h"
+#include "core/sys_logic.h"
 
 namespace mesh_api { void attach(); }
 
@@ -31,13 +36,47 @@ static MyMesh& make_mesh() {
 }
 MyMesh& the_mesh = make_mesh();
 
+// Rebooting (rather than hanging) lets the OTA guard count the failed boot and roll the update back.
 static void fatal(const char* what) {
   Serial.printf("FATAL: %s\n", what);
-  for (;;) delay(1000);
+  delay(5000);
+  esp_restart();
+}
+
+static constexpr int LOOP_WDT_S = 30;
+
+// NVS tells a fresh device from one whose storage broke. "fs_ok" is set by this check; the other keys
+// cover devices updated from a firmware that did not set it.
+static bool had_data() {
+  if (settings::get_int("fs_ok", 0) || settings::get_int("bright", 0) || settings::get_int("bat_drain", 0) ||
+      settings::get_int("ota_last", 0))
+    return true;
+  char v[2];
+  return settings::get_str("wifi_ssid", v, sizeof v);
+}
+
+// Never format a device that had data without being asked: hold the trackball 5 s, or power cycle.
+static void storage_recovery() {
+  lv_obj_t* bar = ui::recovery_screen();
+  hal::backlight(12);
+  uint32_t shown = millis(), held = 0;
+  bool released = false;   // a press still down from waking the device (or in a bag) must not erase
+  for (;;) {
+    if (digitalRead(PIN_USER_BTN) != LOW) held = 0, released = true;
+    else if (!held && released) held = millis() | 1;
+    uint32_t ms = held ? millis() - held : 0;
+    lv_bar_set_value(bar, ms >= 5000 ? 100 : ms / 50, LV_ANIM_OFF);
+    lv_timer_handler();
+    if (ms >= 5000) break;
+    if (!held && millis() - shown > 5 * 60 * 1000UL) power::shutdown();   // left alone: spare the battery
+    delay(20);
+  }
+  SPIFFS.format();
+  esp_restart();
 }
 
 // One line per boot stage: when the device stops answering, the last line names the culprit.
-#define STAGE(name) Serial.printf("boot %5lu ms: %s (internal heap %u, largest %u)\n", millis(), name, \
+#define STAGE(name) feedLoopWDT(), Serial.printf("boot %5lu ms: %s (internal heap %u, largest %u)\n", millis(), name, \
     heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))
 
 void setup() {
@@ -57,14 +96,27 @@ void setup() {
   hal::display_begin();   // after radio_init: the panel borrows the radio's SPI bus
 
   STAGE("storage (formats on first boot)");
-  SPIFFS.begin(true);
+  if (!SPIFFS.begin(false)) {
+    if (had_data()) storage_recovery();
+    else if (!SPIFFS.begin(true)) fatal("storage");
+  }
+  settings::set_int("fs_ok", 1);
+  // From here a hang (SPI, I2C, a loop bug, BLE start) reboots instead of freezing until someone pulls
+  // the power. The Arduino loop task feeds it on every pass; formatting suspends it.
+  esp_task_wdt_init(LOOP_WDT_S, true);
+  enableLoopWDT();
   STAGE("sd card");
   storage::begin();   // FAT card on the shared SPI bus; apps call begin() again to catch a late card
   store.begin();
   STAGE("mesh");
   the_mesh.begin();
-  if (the_mesh.getNodePrefs()->ble_pin == 0) the_mesh.setBLEPin(BLE_PIN_CODE);
-  else the_mesh.setBLEPin(the_mesh.getNodePrefs()->ble_pin);
+  NodePrefs* prefs = the_mesh.getNodePrefs();
+  if (syslogic::needs_new_pin(prefs->ble_pin, BLE_PIN_CODE, settings::get_int("pin_drawn", 0))) {
+    prefs->ble_pin = fast_rng.nextInt(100000, 1000000);   // shown in Réglages > Bluetooth
+    the_mesh.savePrefs();
+  }
+  settings::set_int("pin_drawn", 1);
+  the_mesh.setBLEPin(prefs->ble_pin);
   const char* ble_name = the_mesh.getNodePrefs()->ble_name[0] ? the_mesh.getNodePrefs()->ble_name
                                                               : the_mesh.getNodePrefs()->node_name;
   STAGE("ble");
@@ -77,6 +129,8 @@ void setup() {
   sensors.begin();
   the_mesh.applyGpsPrefs();
   mesh_api::attach();
+  power::at_off([] { MeshApiBridge::flush_contacts(); });
+  mesh_reboot_tap = power::flush;   // apps register their own saves with power::at_off
 
   STAGE("net");
   net::begin();

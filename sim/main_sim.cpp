@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string>
 #include "ui/ui.h"
+#include "ui/recovery.h"
 #include "core/net.h"
 #include "core/mesh_api.h"
 
@@ -80,6 +81,12 @@ int main(int argc, char** argv) {
   lv_indev_t* kp = lv_indev_create(); lv_indev_set_type(kp, LV_INDEV_TYPE_KEYPAD); lv_indev_set_read_cb(kp, keypad_read);
   lv_indev_t* tp = lv_indev_create(); lv_indev_set_type(tp, LV_INDEV_TYPE_POINTER); lv_indev_set_read_cb(tp, touch_read);
   net::begin();
+  if (getenv("BML_SIM_RECOVERY")) {   // the storage-failure screen replaces the whole UI (main.cpp)
+    lv_bar_set_value(ui::recovery_screen(), 40, LV_ANIM_OFF);
+    lv_refr_now(nullptr);   // no ui::loop(): there is no UI behind this screen
+    shot("recovery");
+    return 0;
+  }
   ui::begin();
   run_ms(getenv("BML_BOOT_MS") ? atoi(getenv("BML_BOOT_MS")) : 2400);  // past the boot animation (gone by 2300 ms)
 

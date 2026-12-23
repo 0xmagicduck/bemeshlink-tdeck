@@ -8,7 +8,12 @@ public:
   static NodePrefs& prefs() { return the_mesh._prefs; }
   static void save_prefs() { the_mesh.savePrefs(); }
   static void save_channels() { the_mesh.saveChannels(); }
-  static void contacts_dirty() { the_mesh.dirty_contacts_expiry = the_mesh.futureMillis(5000); }
+  static void contacts_dirty() { the_mesh.contactsDirty(5000); }
+  static void flush_contacts() {
+    if (!the_mesh.dirty_contacts_expiry) return;
+    the_mesh.saveContacts();
+    the_mesh.dirty_contacts_expiry = 0;
+  }
   static void delete_blob(const uint8_t* key, int len) { the_mesh._store->deleteBlobByKey(key, len); }
   static bool phone_connected() { return the_mesh._serial && the_mesh._serial->isConnected(); }
   static void expect_ack(uint32_t ack, ContactInfo* c) {
@@ -27,5 +32,6 @@ public:
   }
 };
 
+extern void (*mesh_reboot_tap)();   // the phone app asked for a reboot
 extern void (*mesh_rx_tap)(float snr, float rssi, const uint8_t raw[], int len);
 extern bool (*mesh_response_tap)(const ContactInfo& contact, const uint8_t* data, uint8_t len);

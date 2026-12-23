@@ -9,6 +9,8 @@
 #include "root_cas.h"
 #include <esp_heap_caps.h>
 #include <mbedtls/platform.h>
+#include <time.h>
+#include <vector>
 
 namespace net {
 
@@ -27,6 +29,9 @@ struct Job {
 };
 static QueueHandle_t q_in, q_out;
 static int g_inflight;   // main loop only: counted in request(), released when the callback ran
+// Requests refused because the queue is full. Main loop only: posting them to q_out, whose only reader
+// is the main loop, would deadlock once it is full too.
+static std::vector<Job*> g_refused;
 bool busy() { return g_inflight > 0; }
 
 // HTTPClient::getString() hands back bodies past 64 KB zero-filled after the first 65 536 bytes
@@ -138,16 +143,29 @@ void begin() {
   start_connect();
 }
 
+static void deliver(Job* j) {
+  if (j->cb) j->cb(j->resp, j->ctx);
+  delete j;
+  g_inflight--;
+}
+
 void loop() {
   Job* j;
-  while (xQueueReceive(q_out, &j, 0) == pdTRUE) {
-    if (j->cb) j->cb(j->resp, j->ctx);
-    delete j;
-    g_inflight--;
+  while (xQueueReceive(q_out, &j, 0) == pdTRUE) deliver(j);
+  if (!g_refused.empty()) {
+    std::vector<Job*> refused;
+    refused.swap(g_refused);   // a callback may ask again: that one waits for the next pass
+    for (Job* r : refused) deliver(r);
   }
   if (g_state == State::Off) return;
   wl_status_t st = WiFi.status();
-  if (st == WL_CONNECTED) g_state = State::Online;
+  if (st == WL_CONNECTED) {
+    g_state = State::Online;
+    // No battery-backed clock on the board: without this, only GPS or the phone set the time. SNTP
+    // sets the system clock, which is what the mesh RTC reads; it then resyncs by itself.
+    static bool sntp;
+    if (!sntp) { sntp = true; configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "be.pool.ntp.org", "pool.ntp.org"); }
+  }
   else if (g_state == State::Online) { g_state = State::Connecting; g_connect_started = millis(); }
   else if (g_state == State::Connecting && millis() - g_connect_started > 20000) g_state = State::Failed;
   else if (g_state == State::Failed && millis() - g_connect_started > 60000) start_connect();   // retry each minute
@@ -203,7 +221,7 @@ void request(const char* method, const char* url, const std::string& body, const
   g_inflight++;
   if (xQueueSend(q_in, &j, 0) != pdTRUE) {
     j->resp = {-3, "busy"};
-    xQueueSend(q_out, &j, portMAX_DELAY);
+    g_refused.push_back(j);
   }
 }
 

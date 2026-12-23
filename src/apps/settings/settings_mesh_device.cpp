@@ -48,7 +48,7 @@ uint32_t ble_pin() { return MeshApiBridge::mesh().getBLEPin(); }
 
 uint32_t ble_pin_saved() {
   uint32_t p = MeshApiBridge::prefs().ble_pin;
-  return p ? p : BLE_PIN_CODE;   // main.cpp falls back to the build default
+  return p ? p : ble_pin();   // 0 (reset from the phone app): main.cpp draws one at the next boot
 }
 
 void ble_set_pin(uint32_t pin) {

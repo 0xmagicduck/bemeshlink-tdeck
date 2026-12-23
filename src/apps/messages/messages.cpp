@@ -3,6 +3,7 @@
 #include "messages_ui.h"
 #include "messages_mesh.h"
 #include "msg_codec.h"
+#include "core/power.h"
 #include "core/sound.h"
 #include "core/mesh_api.h"
 #include "core/sys.h"
@@ -491,6 +492,7 @@ static bool on_back() {
 static void boot() {
   msgmesh::begin();
   msgstore::begin();
+  power::at_off([] { msgstore::flush(true); });
   mesh_api::subscribe(on_event, nullptr);
   update_badge();
 }
