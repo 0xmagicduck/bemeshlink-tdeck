@@ -151,6 +151,7 @@ void screen_off() {
   g_screen_on = false;
   hal::backlight(0);
   kbd_write(0);
+  hal::input_activity();   // the key that asked for it must not wake the screen on the next loop pass
 }
 
 bool night_dim() { load(); return g_night_dim; }

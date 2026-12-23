@@ -53,7 +53,8 @@ static void skip_cb(lv_event_t*) {
   ui::home();
 }
 
-static lv_obj_t* radio_step(lv_obj_t* col) {
+// Never focused: Enter walks through the assistant and must not overwrite a radio setting.
+static void radio_step(lv_obj_t* col) {
   mesh_api::RadioStats r = mesh_api::radio();
   bool be = setlogic::preset_match(r.freq_mhz, r.bw_khz, r.sf, r.cr) == setlogic::PRESET_DEFAULT;
   char f[16], b[64];
@@ -62,8 +63,8 @@ static lv_obj_t* radio_step(lv_obj_t* col) {
   setui::Status s = setui::status(col);
   setui::status_set(s, be ? ui::color::ok : ui::color::warn, be ? "Préréglage belge actif" : "Réglage différent du réseau belge", b);
   hint(col, "Tous les nœuds qui se parlent doivent utiliser le même réglage radio.");
-  if (be) return nullptr;
-  return ui::row(col, LV_SYMBOL_REFRESH, "Utiliser le préréglage belge", nullptr, nullptr, [](lv_event_t*) {
+  if (be) return;
+  ui::row(col, LV_SYMBOL_REFRESH, "Utiliser le préréglage belge", nullptr, nullptr, [](lv_event_t*) {
       const setlogic::Preset& p = setlogic::PRESETS[setlogic::PRESET_DEFAULT];
       mesh_api::set_radio(p.freq, p.bw, p.sf, p.cr, mesh_api::radio().tx_power_dbm);
       go(1);
@@ -121,7 +122,7 @@ static void build() {
     mesh_api::SelfInfo me = mesh_api::self();
     if (!setlogic::is_default_name(me.name, me.pub_key)) lv_textarea_set_text(g_ta, me.name);
     lv_obj_add_event_cb(g_ta, next_cb, LV_EVENT_READY, nullptr);
-  } else if (g_step == 1) own = radio_step(col);
+  } else if (g_step == 1) radio_step(col);
   else if (g_step == 2) position_step(col);
   else if (g_step == 3) own = wifi_step(col);
   else done_step(col);
@@ -129,7 +130,7 @@ static void build() {
   lv_obj_t* bar = ui::action_bar(g_root, nullptr);
   if (g_step < STEPS) ui::button(bar, "Passer l’assistant", false, skip_cb, nullptr);
   lv_obj_t* next = ui::button(bar, g_step < STEPS ? "Suivant" : "Commencer", true, next_cb, nullptr);
-  // the step's own action first (preset, network); otherwise Enter walks through the assistant
+  // Wi-Fi: picking a network comes first; otherwise Enter walks through the assistant
   if (g_step == 0) ui::focus(g_ta);
   else if (!own) ui::focus(next);
   else ui::focus(own);

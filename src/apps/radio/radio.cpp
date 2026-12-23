@@ -1074,7 +1074,8 @@ static void gps_button(bool valid, bool same) {
   bool primary = valid && !same;
   lv_label_set_text(w.g_hint, !valid ? "En attente d'une position" : same ? "Position déjà annoncée" : "Annoncer cette position");
   lv_obj_set_style_bg_color(w.g_btn, primary ? ui::color::accent : ui::color::surface2, 0);
-  lv_obj_set_style_text_color(w.g_hint, primary ? ui::color::on_accent : ui::color::text_dim, 0);
+  // on the button, not its label: the focused style then wins and stays readable on the accent
+  lv_obj_set_style_text_color(w.g_btn, primary ? ui::color::on_accent : ui::color::text_dim, 0);
   lv_obj_set_style_outline_color(w.g_btn, primary ? ui::color::text : ui::color::accent, LV_STATE_FOCUS_KEY);
 }
 
