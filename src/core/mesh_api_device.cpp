@@ -38,12 +38,14 @@ static uint8_t hops_of(const mesh::Packet* p) {
 class UiListener : public MeshEventListener {
  public:
   void onMessageRecv(mesh::Packet* pkt, const ContactInfo& from, uint8_t txt_type, uint32_t ts, const char* text) override {
-    if (txt_type != TXT_TYPE_PLAIN) return;
+    if (txt_type == TXT_TYPE_CLI_COMMAND) return;
     Contact c;
     to_contact(from, c);
     Event ev{};
     ev.type = EV_DIRECT_MSG; ev.contact = &c; ev.text = text; ev.ts = ts; ev.hops = hops_of(pkt);
     ev.snr = pkt ? pkt->getSNR() : 0;
+    if (txt_type == TXT_TYPE_CLI_DATA) ev.type = EV_CLI_REPLY;
+    else if (txt_type == TXT_TYPE_SIGNED_PLAIN) ev.author = mesh_signed_author;
     emit(ev);
   }
   void onChannelMessageRecv(mesh::Packet* pkt, ChannelDetails& ch, const char* text) override {
@@ -75,13 +77,14 @@ class UiListener : public MeshEventListener {
 };
 static UiListener g_listener;
 
-// Pending status requests from the UI, matched on the first 4 key bytes like MyMesh does.
-struct PendingStatus { uint8_t key[4]; StatusFn fn; void* ctx; uint32_t until; };
+// Pending requests from the UI. The reply reflects the tag, so a reply to a phone-app request to the
+// same node is left to the phone.
+struct PendingStatus { uint8_t key[4]; uint32_t tag; StatusFn fn; void* ctx; uint32_t until; };
 static PendingStatus g_status[4];
 
 static bool on_response(const ContactInfo& contact, const uint8_t* data, uint8_t len) {
   for (auto& p : g_status) {
-    if (p.fn && memcmp(p.key, contact.id.pub_key, 4) == 0) {
+    if (p.fn && len >= 4 && memcmp(p.key, contact.id.pub_key, 4) == 0 && memcmp(&p.tag, data, 4) == 0) {
       StatusFn fn = p.fn;
       p.fn = nullptr;
       fn(true, data + 4, len > 4 ? len - 4 : 0, p.ctx);
@@ -300,7 +303,7 @@ bool send_control(const uint8_t* data, int len) {
   return true;
 }
 
-bool request_status(const uint8_t key[32], StatusFn fn, void* ctx) {
+static bool request(const uint8_t key[32], uint8_t req_type, bool flood, StatusFn fn, void* ctx) {
   MyMesh& m = MeshApiBridge::mesh();
   ContactInfo* c = m.lookupContactByPubKey(key, 32);
   if (!c) return false;
@@ -308,10 +311,47 @@ bool request_status(const uint8_t key[32], StatusFn fn, void* ctx) {
   for (auto& p : g_status) if (!p.fn) { slot = &p; break; }
   if (!slot) return false;
   uint32_t tag, est;
-  if (m.sendRequest(*c, REQ_TYPE_GET_STATUS, tag, est) == MSG_SEND_FAILED) return false;
+  uint8_t saved = c->out_path_len;
+  if (flood) c->out_path_len = OUT_PATH_UNKNOWN;   // as CMD_SEND_PATH_DISCOVERY_REQ does
+  int r = m.sendRequest(*c, req_type, tag, est);
+  c->out_path_len = saved;
+  if (r == MSG_SEND_FAILED) return false;
   memcpy(slot->key, key, 4);
+  slot->tag = tag;
   slot->fn = fn; slot->ctx = ctx;
   slot->until = millis() + est + 5000;
   return true;
+}
+bool request_status(const uint8_t key[32], StatusFn fn, void* ctx) { return request(key, REQ_TYPE_GET_STATUS, false, fn, ctx); }
+bool request_telemetry(const uint8_t key[32], StatusFn fn, void* ctx) { return request(key, REQ_TYPE_GET_TELEMETRY_DATA, false, fn, ctx); }
+bool discover_path(const uint8_t key[32], StatusFn fn, void* ctx) { return request(key, REQ_TYPE_GET_TELEMETRY_DATA, true, fn, ctx); }
+
+int contact_max() { return MAX_CONTACTS; }
+
+bool contact_add(const Contact& in) {
+  MyMesh& m = MeshApiBridge::mesh();
+  if (m.lookupContactByPubKey(in.pub_key, 32)) return true;
+  ContactInfo c{};
+  memcpy(c.id.pub_key, in.pub_key, 32);
+  strncpy(c.name, in.name, sizeof c.name - 1);
+  c.type = in.type;
+  c.out_path_len = OUT_PATH_UNKNOWN;
+  c.last_advert_timestamp = in.last_advert;   // 0 = the next advert is never taken for a replay
+  c.lastmod = m.getRTCClock()->getCurrentTime();
+  c.gps_lat = in.lat_e6;
+  c.gps_lon = in.lon_e6;
+  if (!m.addContact(c)) return false;
+  MeshApiBridge::contacts_dirty();
+  return true;
+}
+
+int contact_path(const uint8_t key[32], uint8_t* out, int cap, int& hash_bytes) {
+  ContactInfo* c = MeshApiBridge::mesh().lookupContactByPubKey(key, 32);
+  if (!c || c->out_path_len == OUT_PATH_UNKNOWN) return -1;
+  int hops = c->out_path_len & 63;
+  hash_bytes = (c->out_path_len >> 6) + 1;
+  if (hops * hash_bytes > cap || hops * hash_bytes > MAX_PATH_SIZE) return -1;
+  memcpy(out, c->out_path, hops * hash_bytes);
+  return hops;
 }
 }  // namespace mesh_api

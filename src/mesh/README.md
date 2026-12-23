@@ -10,6 +10,7 @@ Local changes, all marked `BeMeshLink`:
 - `MyMesh.h`: `extern MyMesh& the_mesh;` (a reference): `src/main.cpp` builds the object in PSRAM.
 - `MyMesh.cpp`: `mesh_rx_tap` at the top of `logRxRaw()` and `mesh_response_tap` at the top of
   `onContactResponse()`.
+- `MyMesh.cpp`: `mesh_signed_author` set around `queueMessage()` in `onSignedMessageRecv()` (room posts).
 
-To update: copy the four files from the new tag, re-apply the four changes, bump the tag in
+To update: copy the four files from the new tag, re-apply the five changes, bump the tag in
 `platformio.ini`.
