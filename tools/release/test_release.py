@@ -106,6 +106,9 @@ class ReleaseTest(unittest.TestCase):
         self.run_release("--channel", "beta", version="0.3.0-beta.1")
         with self.assertRaises(SystemExit):   # image built from another VERSION
             self.run_release(version="0.4.0")
+        self.bin.write_bytes(self.bin.read_bytes() + str(Path.home()).encode())
+        with self.assertRaises(SystemExit):   # build paths would publish the builder's user name
+            self.run_release()
 
     def manifest(self, channel):
         return json.loads((self.d / "out" / "tdeck-plus" / channel / "manifest.json").read_text(encoding="utf-8"))

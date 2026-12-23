@@ -117,6 +117,7 @@ bool netapp::position(float& lat, float& lon) {
 
 static View g_view = V_OVERVIEW;
 static View g_resume = V_OVERVIEW;   // view to show when we come back from another app
+static bool g_direct;                // opened on one repeater by another app: back from it returns there
 static lv_obj_t* g_root;        // non-null while our screen is shown
 static lv_obj_t* g_fresh;       // header label with the data age
 static lv_timer_t* g_timer;
@@ -262,7 +263,7 @@ static void start(int d) {
       static float at[2];
       at[0] = lat; at[1] = lon;
       char path[64];
-      snprintf(path, sizeof path, "reach?lat=%.5f&lon=%.5f", lat, lon);
+      snprintf(path, sizeof path, "reach?lat=%.4f&lon=%.4f", lat, lon);
       url(u, sizeof u, path);
       net::request("GET", u, "", nullptr, on_reach, at);
     }
@@ -817,6 +818,7 @@ static void build_reach(lv_obj_t* col) {
                   : !strcmp(r.advice, "window") ? "Conseil : placez-vous près d’une fenêtre."
                   : !strcmp(r.advice, "roof") ? "Conseil : une antenne en hauteur change tout." : nullptr;
   if (tip) wrap(hero, tip, ui::font_small, ui::color::accent);
+  wrap(hero, "Calculé avec votre position, envoyée à 10 m près à bemeshlink.app.", ui::font_small, ui::color::text_faint);
   if (r.nbest) {
     ui::section(col, "MEILLEURS RELAIS ICI");
     for (int i = 0; i < r.nbest; i++) {
@@ -913,12 +915,13 @@ static void create(lv_obj_t* root) {
   const char* arg = ui::open_arg();
   View v = !strcmp(arg, "alerts") ? V_ALERTS : !strcmp(arg, "heard") ? V_HEARD : !strcmp(arg, "near") ? V_NEAR
          : !strcmp(arg, "reach") ? V_REACH : !strcmp(arg, "watch") ? V_WATCH : V_OVERVIEW;
+  if (!ui::came_back()) { g_resume = V_OVERVIEW; g_direct = false; }
   if (arg[0]) { g_view = v; g_depth = 0; if (v != V_OVERVIEW) g_stack[g_depth++] = {V_OVERVIEW, 0}; }
   else g_view = g_resume;
   g_resume = V_OVERVIEW;
   if (!M) { ui::empty_state(ui::column(root), LV_SYMBOL_WARNING, "Mémoire insuffisante", "Redémarrez l’appareil."); return; }
   if (g_view == V_ALERTS) { ack_all(M->ov); update_badge(); }
-  if (!strncmp(arg, "rep:", 4) && strlen(arg + 4) == 64) { g_view = V_OVERVIEW; g_depth = 0; open_card(arg + 4, ""); }
+  if (!strncmp(arg, "rep:", 4) && strlen(arg + 4) == 64) { g_view = V_OVERVIEW; g_depth = 0; g_direct = true; open_card(arg + 4, ""); }
   else render(-1);
   g_timer = lv_timer_create(update_fresh, 30000, nullptr);
   tick(true);
@@ -931,7 +934,7 @@ static void destroy() {
 }
 
 static bool on_back() {
-  if (!g_root || g_view == V_OVERVIEW) return false;
+  if (!g_root || g_view == V_OVERVIEW || (g_direct && g_view == V_CARD && g_depth <= 1)) return false;
   int focus = 0;
   if (g_depth) { g_depth--; g_view = g_stack[g_depth].view; focus = g_stack[g_depth].focus; }
   else g_view = V_OVERVIEW;

@@ -77,6 +77,12 @@ static char shortcut_of(const char* id) {
 }
 
 // ---- quick actions (Space on home, or a tap on the clock) ----
+static void brightness_text(char* out, size_t n) {
+  unsigned level = power::brightness(), cap = power::brightness_cap();
+  if (level <= cap) snprintf(out, n, "Luminosité : %u/16", level);
+  else snprintf(out, n, "Luminosité : %u/16 · %s : %u", level, cap == 3 ? "nuit" : "économie", cap);
+}
+
 static void quick_cb(int i, void*) {
   switch (i) {
     case 0:
@@ -97,8 +103,8 @@ static void quick_cb(int i, void*) {
     case 2: {   // 4, 8, 12, 16, 4...
       int b = power::brightness() / 4 * 4 + 4;
       power::set_brightness((uint8_t)(b > 16 ? 4 : b));
-      char t[40];
-      snprintf(t, sizeof t, "Luminosité : %u/16", power::brightness());
+      char t[64];
+      brightness_text(t, sizeof t);
       toast(t);
       break;
     }
@@ -111,8 +117,8 @@ static void quick_cb(int i, void*) {
 }
 
 void home_quick_actions() {
-  char bright[40];
-  snprintf(bright, sizeof bright, "Luminosité : %u/16", power::brightness());
+  char bright[64];
+  brightness_text(bright, sizeof bright);
   const MenuItem items[] = {
     {LV_SYMBOL_UPLOAD, "Envoyer une annonce", false},
     {sound::volume() ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX, sound::volume() ? "Couper le son" : "Rétablir le son", false},
@@ -383,6 +389,7 @@ void home_build(lv_obj_t* root) {
   one_line(g_nodes);
   g_pulse_obj = lv_obj_create(g_pulse_box);
   lv_obj_remove_style_all(g_pulse_obj);
+  lv_obj_remove_flag(g_pulse_obj, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_pos(g_pulse_obj, 0, 22);
   lv_obj_set_size(g_pulse_obj, PULSE_N * 4 - 1, 20);
   lv_obj_add_event_cb(g_pulse_obj, pulse_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
@@ -393,9 +400,9 @@ void home_build(lv_obj_t* root) {
   g_score = label(g_score_box, "", font_display, color::text);
   lv_obj_set_pos(g_score, 0, 6);
   g_score_level = label(g_score_box, "", font_body_strong, color::text);
-  lv_obj_set_pos(g_score_level, 48, 6);
+  lv_obj_set_pos(g_score_level, 56, 6);   // clears a score of 100
   g_score_delta = label(g_score_box, "", font_small, color::text_dim);
-  lv_obj_set_pos(g_score_delta, 48, 24);
+  lv_obj_set_pos(g_score_delta, 56, 24);
   g_score_cap = label(g_score_box, "", font_small, color::text_faint);
   lv_obj_set_pos(g_score_cap, 0, 44);
   lv_obj_set_width(g_score_cap, rw);
@@ -408,6 +415,7 @@ void home_build(lv_obj_t* root) {
   lv_obj_set_flex_flow(g_alerts, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(g_alerts, 6, 0);
   lv_obj_remove_flag(g_alerts, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(g_alerts, LV_OBJ_FLAG_CLICKABLE);
 
   lv_obj_t* keys = lv_obj_create(root);
   lv_obj_remove_style_all(keys);

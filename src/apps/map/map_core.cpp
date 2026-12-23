@@ -318,7 +318,7 @@ static bool parse_node(J& j, Node& n) {
       if (j.null()) continue;
       if (!j.str(val, sizeof val)) return false;
       if (key[0] == 'p') {
-        for (int i = 0; i < 4 && val[2 * i] && val[2 * i + 1]; i++) n.key[i] = hexval(val[2 * i]) << 4 | hexval(val[2 * i + 1]);
+        for (int i = 0; i < 32 && val[2 * i] && val[2 * i + 1]; i++) n.key[i] = hexval(val[2 * i]) << 4 | hexval(val[2 * i + 1]);
       } else if (key[0] == 's') {
         n.status = !strcmp(val, "up") ? NS_UP : !strcmp(val, "uncertain") ? NS_UNCERTAIN
                  : (!strcmp(val, "down") || !strcmp(val, "likely-down")) ? NS_DOWN : NS_IDLE;

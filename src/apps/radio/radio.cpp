@@ -914,7 +914,7 @@ static void build_pick() {
       mesh_api::Contact c;
       if (!mesh_api::contact_at(i, c)) continue;
       if (c.type != (pass ? mesh_api::TYPE_ROOM : mesh_api::TYPE_REPEATER)) continue;
-      if (!n) ui::section(col, "Choisissez un répéteur à interroger");
+      if (!n) ui::section(col, "Le test se connecte au relais");
       char det[64], ago[24];
       const char* route = c.path_len < 0 ? "Chemin inconnu" : c.path_len == 0 ? "Direct" : nullptr;
       char hops[16];

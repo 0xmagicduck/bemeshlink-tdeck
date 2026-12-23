@@ -300,6 +300,9 @@ def main(argv=None):
     if not a.dry_run and version.encode() not in image:
         sys.exit(f"{a.bin} does not contain {version}: rebuild after editing VERSION")
 
+    if str(Path.home()).encode() in image:   # tools/version.py maps the build paths away
+        sys.exit(f"{a.bin} contains a path under your home directory: rebuild from a clean .pio")
+
     m = build_manifest(version, a.channel, image, notes, a.min_battery, git("rev-parse", "--short", "HEAD"))
     factory = None
     boot = {"bootloader": a.build_dir / "bootloader.bin", "partitions": a.build_dir / "partitions.bin",

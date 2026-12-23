@@ -452,12 +452,10 @@ void show(View v) {
 }
 
 static bool g_back_to_search;   // a chat opened from search goes back to it
-static Conv* g_resume;          // chat left to look at the map
 
 void leave_for_map(double lat, double lon) {
   char arg[48];
   snprintf(arg, sizeof arg, "at:%.6f,%.6f", lat, lon);
-  g_resume = g_conv;
   ui::open("map", arg);
 }
 
@@ -496,13 +494,13 @@ static void open_from_arg(const char* arg) {
 static void create(lv_obj_t* root) {
   g_root = root;
   g_from_arg = false;
+  // back from the map or a node: the chat again (Home instead of back starts from the list)
+  bool in_chat = ui::came_back() && g_view == View::Chat && g_conv && g_conv->kind;
   g_view = View::List;
   sync_channels();
   const char* arg = ui::open_arg();
-  Conv* resume = g_resume;
-  g_resume = nullptr;
   if (arg && *arg) open_from_arg(arg);
-  else if (resume && resume->kind) open_chat(resume);
+  else if (in_chat) open_chat(g_conv);
   else show(View::List);
 }
 

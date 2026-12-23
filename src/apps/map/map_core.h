@@ -85,7 +85,7 @@ struct Node {
   uint8_t status;   // NodeStatus
   uint8_t room;     // room server rather than a repeater
   char name[24];
-  uint8_t key[4];   // first bytes of the public key, to match mesh contacts
+  uint8_t key[32];  // public key: its first 4 bytes match mesh contacts, all of it opens the sheet
 };
 // Appends the page's nodes with a position to out (up to max); returns how many it added.
 // next_offset is -1 on the last page.

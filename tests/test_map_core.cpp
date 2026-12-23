@@ -208,6 +208,7 @@ static void nodes() {
   n = parse_nodes(page, strlen(page), out, 200, next);
   assert(n == 1 && next == 200 && out[0].room && out[0].status == NS_DOWN);
   assert(out[0].key[0] == 0x0a && out[0].key[1] == 0x1b && out[0].key[3] == 0x3d);
+  assert(sizeof out[0].key == 32);   // the whole key: the map opens the repeater's sheet with it
   assert(strlen(out[0].name) < sizeof out[0].name && !strncmp(out[0].name, "Toit \xC3\xA9toile", 11));
   // truncated JSON or a captive portal page: no crash, and not mistaken for an empty list
   assert(parse_nodes(page, 60, out, 200, next) == -1);

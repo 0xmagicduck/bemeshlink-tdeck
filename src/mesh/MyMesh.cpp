@@ -2116,11 +2116,13 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 
   if (strcmp(command, "reboot") == 0) {
+    if (mesh_reboot_tap) mesh_reboot_tap();   // BeMeshLink: contacts and the UI's pending saves
     board.reboot(); // doesn't return
     return true;
   }
 
   if (strcmp(command, "poweroff") == 0 || strcmp(command, "shutdown") == 0) {
+    if (mesh_reboot_tap) mesh_reboot_tap();   // BeMeshLink: contacts and the UI's pending saves
     board.powerOff(); // doesn't return
     return true;
   }
@@ -2577,6 +2579,7 @@ void MyMesh::checkCLIRescueCmd() {
       }
 
     } else if (strcmp(cli_command, "reboot") == 0) {
+      if (mesh_reboot_tap) mesh_reboot_tap();   // BeMeshLink: contacts and the UI's pending saves
       board.reboot();  // doesn't return
     } else {
       Serial.println("  Error: unknown command");

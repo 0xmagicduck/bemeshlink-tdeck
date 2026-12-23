@@ -10,7 +10,8 @@ Local changes, all marked `BeMeshLink`:
 - `MyMesh.h`: `extern MyMesh& the_mesh;` (a reference): `src/main.cpp` builds the object in PSRAM.
 - `MyMesh.{h,cpp}`: `contactsDirty()` arms the lazy contacts save without ever postponing it
   (30 s for what the radio hears, 5 s for what a person changes).
-- `MyMesh.cpp`: `mesh_reboot_tap` before the `CMD_REBOOT` reboot.
+- `MyMesh.cpp`: `mesh_reboot_tap` before the `CMD_REBOOT` reboot and the text CLI reboot and
+  poweroff.
 - `DataStore.cpp`: `prefs.json` is written aside then swapped in, like contacts; `formatFileSystem()`
   suspends the loop watchdog.
 - `MyMesh.cpp`: `mesh_rx_tap` at the top of `logRxRaw()` and `mesh_response_tap` at the top of

@@ -34,6 +34,8 @@ bool eco_forced() { return g_eco_forced; }
 void set_eco_forced(bool on) { g_eco_forced = on; }
 uint8_t eco_threshold() { return 20; }
 uint8_t brightness() { return g_b; }
+static bool g_night_dim;   // the simulator has no night hours: the switch alone counts
+uint8_t brightness_cap() { return g_night_dim ? 3 : g_eco_forced ? 4 : 16; }
 void set_brightness(uint8_t l) { g_b = l; }
 static uint8_t g_k = 64;
 uint8_t keyboard_light() { return g_k; }
@@ -43,7 +45,6 @@ void set_screen_timeout_s(uint16_t s) { g_t = s; }
 void screen_wake() {}
 bool screen_on() { return true; }
 void screen_off() {}
-static bool g_night_dim;
 bool night_dim() { return g_night_dim; }
 void set_night_dim(bool on) { g_night_dim = on; }
 void tick() {}

@@ -555,6 +555,7 @@ static void build_prefix(lv_obj_t* col) {
   lv_obj_t* head = reading_card(col);
   wrap(head, "Les premiers octets de la clé d’un répéteur le désignent dans les chemins. Choisissez-en un que personne n’utilise près d’ici.",
        ui::font_small, ui::color::text_dim);
+  wrap(head, "Votre position, à 10 m près, est envoyée à bemeshlink.app.", ui::font_small, ui::color::text_faint);
   ui::section(col, "2 OCTETS (RECOMMANDÉ)");
   for (int i = 0; i < g_prefix->n2; i++)
     ui::kv_row(col, g_prefix->two[i].prefix, tier_fr(g_prefix->two[i].tier));

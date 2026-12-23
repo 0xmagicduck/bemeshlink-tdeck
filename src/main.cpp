@@ -138,7 +138,7 @@ void setup() {
   STAGE("ui");
   ui::begin();
   lv_timer_handler();
-  hal::backlight(power::brightness());
+  hal::backlight(min(power::brightness(), power::brightness_cap()));   // a soft reboot at night stays dim
   board.onBootComplete();
   Serial.printf("BeMeshLink %s (%s) ready\n", BML_VERSION, BML_GIT_REV);
 }

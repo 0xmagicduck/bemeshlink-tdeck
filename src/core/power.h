@@ -15,7 +15,8 @@ void set_eco_auto(bool on);
 bool eco_forced();
 void set_eco_forced(bool on);
 uint8_t eco_threshold();     // percent
-uint8_t brightness();        // 1-16
+uint8_t brightness();        // 1-16, the saved level
+uint8_t brightness_cap();    // what economy or the night screen allow now: 16 = no limit
 void set_brightness(uint8_t level);
 uint8_t keyboard_light();                 // 0-255, saved; lit only while the screen is on
 void set_keyboard_light(uint8_t level);   // saves and applies

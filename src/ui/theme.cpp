@@ -397,9 +397,14 @@ void header_set_right(lv_obj_t* h, const char* right) {
   lv_obj_t* r = lv_obj_get_child_count(h) > 2 ? lv_obj_get_child(h, 2) : nullptr;
   if (!r) {
     r = label(h, "", font_small, color::text_dim);
-    lv_obj_set_style_max_width(r, 140, 0);
     lv_obj_set_height(r, lv_font_get_line_height(font_small));
   }
+  // past 140 px the text ends in … (the dots need a fixed width); shorter, the label hugs it
+  lv_point_t size;
+  lv_text_get_size(&size, right ? right : "", font_small, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  bool cut = size.x > 140;
+  lv_label_set_long_mode(r, cut ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(r, cut ? 140 : LV_SIZE_CONTENT);
   lv_label_set_text(r, right ? right : "");
 }
 

@@ -106,6 +106,7 @@ uint8_t eco_threshold() { return ECO_THRESHOLD; }
 bool on_usb() { return !g_fake_mv && battery_mv() > 4250 || (bool)Serial; }   // shortcut: no charge-status pin on the T-Deck
 
 uint8_t brightness() { load(); return g_brightness; }
+uint8_t brightness_cap() { load(); gauge_tick(); return screen_cap(g_eco, g_night); }
 void set_brightness(uint8_t level) {
   load();
   g_brightness = level < 1 ? 1 : level > 16 ? 16 : level;

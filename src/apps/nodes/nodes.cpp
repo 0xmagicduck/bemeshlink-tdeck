@@ -660,9 +660,14 @@ static void create(lv_obj_t* root) {
   g_query[0] = 0;
   g_sort = (Sort)settings::get_int("nodes_sort", S_RECENT);
   if (g_sort >= S_COUNT) g_sort = S_RECENT;
-  g_direct = false;
   const char* arg = ui::open_arg();
   Contact c;
+  // back from a chat, the map, the network sheet or Merle: the node's page again
+  if (ui::came_back() && (g_view == V_DETAIL || g_view == V_TELEMETRY) && find_contact(g_key, c)) {
+    build(V_DETAIL);
+    return;
+  }
+  g_direct = false;
   if (!strncmp(arg, "key:", 4) && from_hex(arg + 4, g_key, 32) && find_contact(g_key, c)) {
     g_direct = true;
     build(V_DETAIL);

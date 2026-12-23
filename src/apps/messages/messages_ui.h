@@ -22,7 +22,7 @@ void open_chat(Conv* c);
 int channel_slot(const Conv* c);  // mesh slot of a channel conversation, -1 when gone
 bool has_path(const Conv* c);
 bool is_room(const Conv* c);      // a room server: posts carry their author
-void leave_for_map(double lat, double lon);   // shows a position; coming back reopens the chat
+void leave_for_map(double lat, double lon);   // shows a position on the map
 void my_name(char* out, size_t cap);
 int max_bytes(const Conv* c);     // text limit for this conversation
 // Sends body (with an optional reply prefix already included). False with a toast on failure.

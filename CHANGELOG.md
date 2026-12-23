@@ -9,7 +9,8 @@ plus). Voir [docs/RELEASES.md](docs/RELEASES.md).
 - Nouvelle application Merle, l'assistant du réseau.
 - Messages : salons, liens meshcore://, Ma position, recherche de contacts, brouillons.
 - Nœuds : console d'administration, télémétrie, chemin, nœuds découverts.
-- Réseau : fiche répéteur, répéteurs suivis avec alertes, Ma province, préfixe libre.
+- Réseau : fiche répéteur (aussi depuis Nœuds et Carte), répéteurs suivis avec alertes, Ma province,
+  préfixe libre.
 - Radio : Qui m'entend, voisins, 24 h, test de lien, capture SD, rapport.
 - Apparence (couleurs, fond clair), accueil réorganisable, raccourcis, assistant de démarrage, écran
   tamisé la nuit.

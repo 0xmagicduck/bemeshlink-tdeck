@@ -111,6 +111,14 @@ static void on_map(lv_event_t*) {
   snprintf(a, sizeof a, "at:%.6f,%.6f", c.lat_e6 / 1e6, c.lon_e6 / 1e6);
   ui::open("map", a);
 }
+static void open_about(const char* app, const char* prefix) {
+  char a[80], h[65];
+  key_hex(h);
+  snprintf(a, sizeof a, "%s:%s", prefix, h);
+  ui::open(app, a);
+}
+static void on_sheet(lv_event_t*) { open_about("network", "rep"); }
+static void on_merle(lv_event_t*) { open_about("merle", "relay"); }
 static void on_status(lv_event_t*) {
   // mesh_api hands a reply to the oldest pending request for that node: keep waiting on it.
   if (g_sreq.st != R_WAIT || memcmp(g_sreq.key, g_key, 32)) g_sreq.st = R_IDLE;
@@ -225,6 +233,10 @@ static void build_detail(lv_obj_t* root) {
   if (c.type == mesh_api::TYPE_REPEATER) all[n++] = {"Connexion", "Se connecter", LV_SYMBOL_KEYBOARD, on_login};
   if (c.type != mesh_api::TYPE_SENSOR) all[n++] = {"Mesures", "Demander les mesures", ui::icon::THERMO, on_telemetry};
   all[n++] = {"Chemin", "Voir le chemin", ui::icon::ROUTE, on_path};
+  if (c.type == mesh_api::TYPE_REPEATER) {
+    all[n++] = {"Fiche", "Fiche sur bemeshlink.app", LV_SYMBOL_EYE_OPEN, on_sheet};
+    all[n++] = {"Merle", "Demander à Merle", ui::icon::QUESTION, on_merle};
+  }
   all[n++] = {"Partager", "Partager le contact", LV_SYMBOL_UPLOAD, on_share};
 
   int nb = n < 3 ? n : 3;

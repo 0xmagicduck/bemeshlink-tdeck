@@ -83,6 +83,7 @@ void open(const char* app_id);
 // map "at:<lat>,<lon>" or "wardrive" (trail layer on, framed).
 void open(const char* app_id, const char* arg);
 const char* open_arg();             // "" when opened without an argument
+bool came_back();                   // create() runs because the user went back to the app
 void back();                        // app's on_back first, then previous screen
 void home();
 App* current();

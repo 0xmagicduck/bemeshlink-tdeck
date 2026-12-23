@@ -88,7 +88,9 @@ static void leave_current() {
 }
 
 static char g_arg[96];
+static bool g_came_back;
 const char* open_arg() { return g_arg; }
+bool came_back() { return g_came_back; }
 
 void open(const char* id) { open(id, nullptr); }
 
@@ -99,6 +101,7 @@ void open(const char* id, const char* arg) {
   if (current() == a) return;
   if (!g_depth) home_opened(a->id);
   leave_current();
+  g_came_back = false;
   g_stack[g_depth++] = a;
   show(a);
 }
@@ -110,6 +113,7 @@ void back() {
   leave_current();
   g_depth--;
   g_arg[0] = 0;
+  g_came_back = true;
   show(current());
 }
 

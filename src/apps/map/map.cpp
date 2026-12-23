@@ -822,6 +822,10 @@ void card_action(lv_event_t*) {
     for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", k.key[i]);
     if (k.type == mesh_api::TYPE_CHAT) { snprintf(arg, sizeof arg, "dm:%s", hex); ui::open("messages", arg); }
     else { snprintf(arg, sizeof arg, "key:%s", hex); ui::open("nodes", arg); }
+  } else if (g_sel == S_NODE && g_sel_i < mapdata::net_count()) {
+    for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", mapdata::net_nodes()[g_sel_i].key[i]);
+    snprintf(arg, sizeof arg, "rep:%s", hex);
+    ui::open("network", arg);
   }
 }
 
@@ -875,6 +879,7 @@ void open_card(SelKind kind, int i) {
     snprintf(detail, sizeof detail, "%s · %s", st[n.status & 3], n.room ? "salon" : "répéteur");
     dot = status_color(n.status);
     has_dot = true;
+    action = "Fiche";
     // a repeater I also know through the mesh: open its page in Nœuds
     for (int j = 0; j < mapdata::contact_count(); j++)
       if (key_matches(mapdata::contacts()[j].key, n.key)) { g_sel = S_CONTACT; g_sel_i = j; action = "Détails"; break; }

@@ -5,9 +5,10 @@
 
 namespace power {
 constexpr uint8_t ECO_BRIGHT = 4, NIGHT_BRIGHT = 3, NIGHT_KBD = 24;
+inline uint8_t screen_cap(bool eco, bool night) { return night ? NIGHT_BRIGHT : eco ? ECO_BRIGHT : 16; }
 inline uint8_t screen_level(uint8_t user, bool eco, bool night) {
-  if (night && user > NIGHT_BRIGHT) return NIGHT_BRIGHT;
-  return eco && user > ECO_BRIGHT ? ECO_BRIGHT : user;
+  uint8_t cap = screen_cap(eco, night);
+  return user > cap ? cap : user;
 }
 inline uint8_t kbd_level(uint8_t user, bool eco, bool night) {   // dimmed at night, not off: that is when it helps
   if (eco) return 0;

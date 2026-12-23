@@ -86,6 +86,8 @@ indique les messages non lus, un point jaune une application qui travaille en ar
 - **Découverts** : les nœuds entendus mais pas enregistrés (ajout automatique désactivé, ou carnet
   plein) ; **Ajouter** les garde.
 - Vous pouvez mettre un contact en favori ou le partager par QR code.
+- Sur un répéteur, **Fiche sur bemeshlink.app** ouvre sa fiche réseau et **Demander à Merle** pose une
+  question à son sujet.
 
 ## Wardrive
 
@@ -110,6 +112,7 @@ mesures attendent sur l'appareil.
 - Avec une carte SD (FAT32), téléchargez des zones pour les consulter sans réseau : menu **Cartes hors
   ligne**, en Wi-Fi. Sans carte SD, la carte s'affiche seulement en ligne.
 - La boule déplace la carte, un clic ouvre le menu (calques, répéteurs, trace du wardrive).
+- Sur un répéteur de bemeshlink.app, **Fiche** ouvre son état et son historique.
 - Touches : **+** ou **I** zoom avant, **−** ou **O** zoom arrière, **C** me centrer, **W** trace du
   wardrive, **M** menu, **Q** quitter.
 
@@ -126,7 +129,7 @@ par un observateur), les **répéteurs proches** et la **portée** estimée là 
 - **Ma province** : pannes en cours, goulots d'étranglement et charge du canal.
 - **Préfixe libre** : un préfixe disponible pour installer un nouveau répéteur.
 
-*Portée ici* et *Préfixe libre* envoient votre position à bemeshlink.app.
+*Portée ici* et *Préfixe libre* envoient votre position, à 10 m près, à bemeshlink.app.
 
 ## Merle
 
@@ -170,7 +173,7 @@ nouvelle version ; rien ne s'installe sans votre accord.
 ## Réglages
 
 - **Wi-Fi**, **Bluetooth**, **Radio LoRa**.
-- **Nœud**, **Affichage** (luminosité, veille, *Écran tamisé la nuit* aux heures réglées dans Sons),
+- **Nœud**, **Affichage** (luminosité, veille, *Écran tamisé la nuit* aux heures réglées dans Sons : la luminosité reste alors à 3/16 au plus),
   **Sons** (volume, mode nuit, sonneries).
 - **Apparence** : 7 couleurs et 4 fonds, dont *Plein soleil* (clair) et *Contraste élevé*. La carte reste
   sombre.

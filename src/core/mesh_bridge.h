@@ -34,7 +34,7 @@ public:
   }
 };
 
-extern void (*mesh_reboot_tap)();   // the phone app asked for a reboot
+extern void (*mesh_reboot_tap)();   // the phone app or the text CLI asked for a reboot or power off
 extern void (*mesh_rx_tap)(float snr, float rssi, const uint8_t raw[], int len);
 extern const uint8_t* mesh_signed_author;   // set while a room post is delivered to the listener
 extern bool (*mesh_response_tap)(const ContactInfo& contact, const uint8_t* data, uint8_t len);

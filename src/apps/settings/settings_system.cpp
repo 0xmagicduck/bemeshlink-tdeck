@@ -77,6 +77,9 @@ void build_display() {
   }, LV_EVENT_VALUE_CHANGED, nullptr);
 
   stepper_limits(d_bright, power::brightness() <= 1, power::brightness() >= 16);
+  if (uint8_t cap = power::brightness_cap(); cap < 16)   // why the slider may seem to do nothing
+    hint(col, cap == 3 ? "Écran de nuit actif : 3/16 au plus pour le moment."
+                       : "Mode économie : 4/16 au plus pour le moment.");
   setlogic::fmt_timeout(b, sizeof b, power::screen_timeout_s());
   d_timeout = stepper(col, "Veille de l’écran", b, [](lv_event_t*) { timeout_step(-1); },
                       [](lv_event_t*) { timeout_step(1); });
@@ -91,7 +94,6 @@ void build_display() {
            sound::night_from() % 60, sound::night_to() / 60, sound::night_to() % 60);
   switch_row(col, "Écran tamisé la nuit", night, power::night_dim(),
              [](lv_event_t* e) { power::set_night_dim(switch_on(e)); });
-  if (power::eco() && power::brightness() > 4) hint(col, "Mode économie : la luminosité est limitée à 4.");
   hint(col, "Écran éteint, le nœud continue de recevoir. Une touche ou la boule le rallume.");
 }
 
