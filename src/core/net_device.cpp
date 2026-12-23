@@ -24,7 +24,15 @@ struct Job {
   void* ctx;
   Response resp;
   void (*fn)();   // run(): a job of its own instead of a request
+  bool streaming = false;   // stream(): the body goes through g_sbuf as it arrives
 };
+// stream(): filled by the worker, drained by loop()
+static SemaphoreHandle_t g_slock;
+static std::string g_sbuf;
+static StreamData g_on_data;
+static void* g_sctx;
+static volatile bool g_scancel;
+static bool g_streaming;   // main loop only
 static QueueHandle_t q_in, q_out;
 static int g_inflight;   // main loop only: counted in request(), released when the callback ran
 bool busy() { return g_inflight > 0; }
@@ -41,6 +49,50 @@ struct BodySink : Stream {
   int peek() override { return -1; }
   void flush() override {}
 };
+
+// HTTP/1.0, so the answer is never chunked and ends with the connection: the bytes are passed on as they are.
+static void run_stream(Job* j, WiFiClientSecure& tls, WiFiClient& plain) {
+  HTTPClient http;
+  http.useHTTP10(true);
+  http.setTimeout(45000);
+  http.setUserAgent(std::string("BeMeshLink-TDeck/" BML_VERSION).c_str());
+  bool https = j->url.rfind("https://", 0) == 0;
+  if (g_scancel || WiFi.status() != WL_CONNECTED) { j->resp = {g_scancel ? 0 : -1, ""}; return; }
+  if (!(https ? http.begin(tls, j->url.c_str()) : http.begin(plain, j->url.c_str()))) { j->resp.status = -2; return; }
+  http.addHeader("Content-Type", j->ctype.c_str());
+  http.addHeader("Accept-Encoding", "identity");
+  int code = http.sendRequest("POST", (uint8_t*)j->body.data(), j->body.size());
+  j->resp.status = code;
+  if (code == 200) {
+    WiFiClient* s = http.getStreamPtr();
+    uint32_t start = millis(), last = start;
+    uint8_t buf[512];
+    while (!g_scancel) {
+      int avail = s->available();
+      if (avail > 0) {
+        int n = s->read(buf, avail < (int)sizeof buf ? avail : sizeof buf);
+        if (n > 0) {
+          xSemaphoreTake(g_slock, portMAX_DELAY);
+          g_sbuf.append((const char*)buf, n);
+          xSemaphoreGive(g_slock);
+          last = millis();
+        }
+      } else if (!s->connected()) {
+        break;
+      } else {
+        vTaskDelay(pdMS_TO_TICKS(20));
+      }
+      // the server gives an answer 120 s; its silences (tool calls) can be long
+      if (millis() - start > 130000 || millis() - last > 60000) { j->resp.status = HTTPC_ERROR_READ_TIMEOUT; break; }
+    }
+  } else if (code > 0) {
+    if (http.getSize() > 0 && http.getSize() < 4096) j->resp.body = http.getString().c_str();   // {"code":...}
+  }
+  if (g_scancel) j->resp.status = 0;
+  http.end();
+  tls.stop();
+  plain.stop();
+}
 
 // A TLS handshake with bemeshlink.app is seconds of pure computation (ECDSA P-384 chain, in software),
 // so the worker keeps one connection open and reuses it: only the first request of a burst pays for it.
@@ -73,7 +125,11 @@ static void worker(void*) {
       xQueueSend(q_out, &j, portMAX_DELAY);
       continue;
     }
-    if (WiFi.status() != WL_CONNECTED) {
+    if (j->streaming) {
+      http.end();
+      tls.stop();
+      run_stream(j, tls, plain);
+    } else if (WiFi.status() != WL_CONNECTED) {
       j->resp.status = -1;
       j->resp.body = "offline";
     } else {
@@ -134,13 +190,27 @@ void begin() {
   g_enabled = settings::get_int("wifi_on", 1);
   q_in = xQueueCreate(8, sizeof(Job*));
   q_out = xQueueCreate(8, sizeof(Job*));
+  g_slock = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(worker, "net", 12288, nullptr, 1, nullptr, 0);
   start_connect();
 }
 
+static void drain_stream() {
+  std::string chunk;
+  xSemaphoreTake(g_slock, portMAX_DELAY);
+  chunk.swap(g_sbuf);
+  xSemaphoreGive(g_slock);
+  if (!chunk.empty() && g_on_data && !g_scancel) g_on_data(chunk.data(), chunk.size(), g_sctx);
+}
+
 void loop() {
+  if (g_streaming) drain_stream();
   Job* j;
   while (xQueueReceive(q_out, &j, 0) == pdTRUE) {
+    if (j->streaming) {   // what arrived since the last pass goes first
+      drain_stream();
+      g_streaming = false;
+    }
     if (j->cb) j->cb(j->resp, j->ctx);
     delete j;
     g_inflight--;
@@ -206,6 +276,21 @@ void request(const char* method, const char* url, const std::string& body, const
     xQueueSend(q_out, &j, portMAX_DELAY);
   }
 }
+
+bool stream(const char* url, const std::string& body, StreamData on_data, Callback done, void* ctx) {
+  if (g_streaming) return false;
+  Job* j = new Job{"POST", url, body, "application/json", "", done, ctx, {0, ""}, nullptr};
+  j->streaming = true;
+  g_on_data = on_data;
+  g_sctx = ctx;
+  g_scancel = false;
+  g_sbuf.clear();
+  if (xQueueSend(q_in, &j, 0) != pdTRUE) { delete j; return false; }
+  g_streaming = true;
+  g_inflight++;
+  return true;
+}
+void stream_cancel() { g_scancel = true; }
 
 bool run(void (*fn)()) {
   Job* j = new Job{"", "", "", "", "", nullptr, nullptr, {0, ""}, fn};
