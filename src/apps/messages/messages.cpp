@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <ctype.h>
 
 namespace msgapp {
 
@@ -36,6 +37,11 @@ static bool channel_name_of(uint8_t idx, char* out, size_t cap) {
 bool has_path(const Conv* c) {
   mesh_api::Contact ct;
   return c && c->kind == msgstore::DM && mesh_api::contact_find(c->key, 32, ct) && ct.path_len >= 0;
+}
+
+bool is_room(const Conv* c) {
+  mesh_api::Contact ct;
+  return c && c->kind == msgstore::DM && mesh_api::contact_find(c->key, 32, ct) && ct.type == mesh_api::TYPE_ROOM;
 }
 
 int max_bytes(const Conv* c) {
@@ -99,9 +105,23 @@ static bool alive(const Pending& p) {
   return p.conv && p.conv->kind == msgstore::DM && !memcmp(p.conv->key, p.key, 32);
 }
 
+// Highest attempt number sent for a message: a later manual retry must not repeat a packet, or
+// repeaters and the recipient drop it as already seen.
+static struct { Conv* conv; uint32_t id; uint8_t attempt; } g_tried[8];
+static int g_tried_next;
+static uint8_t* tried(Conv* c, uint32_t id) {
+  for (auto& t : g_tried) if (t.conv == c && t.id == id) return &t.attempt;
+  return nullptr;
+}
+
 static bool transmit(Pending& p, bool flood) {
   uint32_t ack = 0, timeout = 0;
   if (!msgmesh::send_direct(p.key, p.text, p.ts, p.attempt, flood, ack, timeout)) return false;
+  if (uint8_t* last = tried(p.conv, p.id)) *last = p.attempt;
+  else {
+    g_tried[g_tried_next] = {p.conv, p.id, p.attempt};
+    g_tried_next = (g_tried_next + 1) % (int)(sizeof g_tried / sizeof g_tried[0]);
+  }
   if (p.nacks < msg::MAX_ATTEMPTS) p.acks[p.nacks++] = ack;
   p.tries++;
   p.deadline = sys::millis() + timeout + 1500;
@@ -250,7 +270,10 @@ void retry(Conv* c, uint32_t id) {
         ui::toast("Envoi impossible, réessayez", ui::Toast::Error);
       }
     } else {
-      Pending* p = start_pending(c, id, tmp[i].ts, tmp[i].text, msg::MAX_ATTEMPTS);
+      uint8_t* last = tried(c, id);
+      uint8_t next = last && *last >= msg::MAX_ATTEMPTS ? *last + 1 : msg::MAX_ATTEMPTS;
+      if (strlen(tmp[i].text) > msg::MAX_TEXT - 2) next = msg::MAX_ATTEMPTS;   // no room for a higher number
+      Pending* p = start_pending(c, id, tmp[i].ts, tmp[i].text, next);
       if (transmit(*p, !has_path(c))) {
         note_sent(c, id, tmp[i].ts);
         msgstore::set_state(c, id, msgstore::ST_SENDING);
@@ -288,6 +311,7 @@ void leave(Conv* c) {
   int slot = channel_slot(c);
   if (slot >= 0) mesh_api::channel_remove((uint8_t)slot);
   for (auto& s : g_sent) if (s.conv == c) s.conv = nullptr;   // the slot may host another conversation
+  draft_forget(c);
   msgstore::remove(c);
   msgstore::flush(true);
   update_badge();
@@ -309,7 +333,7 @@ static void notify(Conv* c, const char* who, const char* body, bool mention) {
   if (g_root && g_view == View::List) return;   // the list shows it already
   char pv[64];
   msgstore::make_preview(pv, sizeof pv, false, false, nullptr, body);
-  if (c->kind == msgstore::CH) snprintf(g_toast, sizeof g_toast, "%s · %s\n%s", c->name, who, pv);
+  if (c->kind == msgstore::CH || strcmp(who, c->name)) snprintf(g_toast, sizeof g_toast, "%s · %s\n%s", c->name, who, pv);
   else snprintf(g_toast, sizeof g_toast, "%s\n%s", who, pv);
   g_toast_mention |= mention;
   g_toast_count++;
@@ -352,7 +376,7 @@ static void deliver(Conv* c, const char* sender, const char* body, uint32_t ts, 
   bool mention = msg::mentions_me(body, me);
   uint8_t flags = mention ? msgstore::F_MENTION : 0;
   int8_t snr4 = (int8_t)(snr * 4);
-  uint32_t id = msgstore::add_message(c, flags, ts, hops, snr4, sender, body);
+  uint32_t id = msgstore::add_message(c, flags, ts, hops, snr4, sender, body, mesh_api::now());
   if (!id) return;
   if (viewing(c)) {
     Msg m{}; m.id = id; m.ts = ts; m.flags = flags; m.hops = hops; m.snr4 = snr4;
@@ -363,7 +387,7 @@ static void deliver(Conv* c, const char* sender, const char* body, uint32_t ts, 
     c->unread++;
     if (mention) c->unread_mentions++;
     update_badge();
-    notify(c, channel ? sender : c->name, body, mention);
+    notify(c, channel || strcmp(sender, c->name) ? sender : c->name, body, mention);
     if (g_root && g_view == View::List) list_refresh();
   }
 }
@@ -386,7 +410,15 @@ static void on_event(const mesh_api::Event& ev, void*) {
     case mesh_api::EV_DIRECT_MSG: {
       if (!ev.contact || !ev.text || seen_dm(ev.contact->pub_key, ev.ts, ev.text)) return;
       Conv* c = msgstore::add_dm(ev.contact->pub_key, ev.contact->name);
-      if (c) deliver(c, ev.contact->name, ev.text, ev.ts, ev.hops, ev.snr);
+      if (!c) break;
+      char author[32];
+      snprintf(author, sizeof author, "%s", ev.contact->name);
+      if (ev.author) {   // a room post: name whoever wrote it, else their key prefix
+        mesh_api::Contact who;
+        if (mesh_api::contact_find(ev.author, 4, who)) snprintf(author, sizeof author, "%s", who.name);
+        else snprintf(author, sizeof author, "%02x%02x%02x%02x", ev.author[0], ev.author[1], ev.author[2], ev.author[3]);
+      }
+      deliver(c, author, ev.text, ev.ts, ev.hops, ev.snr);
       break;
     }
     case mesh_api::EV_ACK:
@@ -400,7 +432,7 @@ static void on_event(const mesh_api::Event& ev, void*) {
 // ---------------------------------------------------------------- navigation
 void show(View v) {
   if (!g_root) return;
-  if (g_view == View::Chat && v != View::Chat) chat_destroy();
+  if (g_view == View::Chat) chat_destroy();   // keeps the draft, also when one chat opens another
   sheet_close();
   g_view = v;
   lv_obj_clean(g_root);
@@ -420,6 +452,14 @@ void show(View v) {
 }
 
 static bool g_back_to_search;   // a chat opened from search goes back to it
+static Conv* g_resume;          // chat left to look at the map
+
+void leave_for_map(double lat, double lon) {
+  char arg[48];
+  snprintf(arg, sizeof arg, "at:%.6f,%.6f", lat, lon);
+  g_resume = g_conv;
+  ui::open("map", arg);
+}
 
 void open_chat(Conv* c) {
   if (!c) return;
@@ -459,13 +499,17 @@ static void create(lv_obj_t* root) {
   g_view = View::List;
   sync_channels();
   const char* arg = ui::open_arg();
+  Conv* resume = g_resume;
+  g_resume = nullptr;
   if (arg && *arg) open_from_arg(arg);
+  else if (resume && resume->kind) open_chat(resume);
   else show(View::List);
 }
 
 static void destroy() {
   if (g_view == View::Chat) chat_destroy();
   sheet_close();
+  contacts_free();
   msgstore::flush(true);
   g_root = nullptr;
 }

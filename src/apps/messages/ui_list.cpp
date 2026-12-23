@@ -4,22 +4,17 @@
 #include "msg_codec.h"
 #include "core/mesh_api.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace msgapp {
-
-static void focus_style(lv_obj_t* o) {
-  lv_obj_set_style_bg_color(o, ui::color::surface2, LV_STATE_FOCUSED);
-  lv_obj_set_style_bg_color(o, ui::color::surface2, LV_STATE_PRESSED);
-  lv_obj_set_style_outline_width(o, 2, LV_STATE_FOCUS_KEY);
-  lv_obj_set_style_outline_color(o, ui::color::accent, LV_STATE_FOCUS_KEY);
-}
 
 static lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, lv_color_t color) {
   lv_obj_t* l = lv_label_create(parent);
   lv_label_set_text(l, text);
   lv_obj_set_style_text_font(l, font, 0);
   lv_obj_set_style_text_color(l, color, 0);
+  ui::paint_label(l, LV_OPA_COVER);
   return l;
 }
 
@@ -33,10 +28,7 @@ static lv_obj_t* conv_row(lv_obj_t* list, Conv* c) {
   lv_obj_remove_style_all(r);
   lv_obj_set_size(r, lv_pct(100), 44);
   lv_obj_set_style_pad_hor(r, 8, 0);
-  lv_obj_set_style_radius(r, 8, 0);
-  lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(r, ui::color::surface, 0);
-  focus_style(r);
+  lv_obj_set_style_radius(r, 6, 0);
   lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(r, 8, 0);
@@ -55,7 +47,14 @@ static lv_obj_t* conv_row(lv_obj_t* list, Conv* c) {
   lv_obj_set_size(name, lv_pct(100), lv_font_get_line_height(ui::font_body));
   lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
   const char* pv = c->preview[0] ? c->preview : "Aucun message";
-  lv_obj_t* prev = label(mid, pv, ui::font_small, unread ? ui::color::text : c->preview[0] ? ui::color::text_dim : ui::color::text_faint);
+  char draft[80];
+  if (const char* d = draft_of(c)) {
+    snprintf(draft, sizeof draft, "Brouillon : %s", d);
+    draft[msg::utf8_fit(draft, sizeof draft - 1)] = 0;
+    for (char* p = draft; *p; p++) if (*p == '\n') *p = ' ';
+    pv = draft;
+  }
+  lv_obj_t* prev = label(mid, pv, ui::font_small, unread || draft_of(c) ? ui::color::text : c->preview[0] ? ui::color::text_dim : ui::color::text_faint);
   lv_obj_set_size(prev, lv_pct(100), lv_font_get_line_height(ui::font_small));
   lv_label_set_long_mode(prev, LV_LABEL_LONG_DOT);
 
@@ -81,6 +80,7 @@ static lv_obj_t* conv_row(lv_obj_t* list, Conv* c) {
   }
   lv_obj_add_event_cb(r, row_cb, LV_EVENT_CLICKED, c);
   lv_obj_set_user_data(r, c);
+  ui::solid_focus(r);
   lv_group_add_obj(ui::group(), r);
   return r;
 }
@@ -88,10 +88,14 @@ static lv_obj_t* conv_row(lv_obj_t* list, Conv* c) {
 static lv_obj_t* g_list;
 
 // Favourite contacts (Nœuds > Favori, or a conversation's settings) as a strip of shortcuts.
-static void fav_cb(lv_event_t* e) {
+// Rows keep the key, not the index: the phone app can remove a contact while the screen is up.
+static uint8_t g_fav_keys[12][32];
+static void open_dm(const uint8_t* key) {
   mesh_api::Contact ct;
-  if (mesh_api::contact_at((int)(intptr_t)lv_event_get_user_data(e), ct)) open_chat(msgstore::add_dm(ct.pub_key, ct.name));
+  if (mesh_api::contact_find(key, 32, ct)) open_chat(msgstore::add_dm(ct.pub_key, ct.name));
+  else ui::toast("Ce contact n’existe plus", ui::Toast::Warn);
 }
+static void fav_cb(lv_event_t* e) { open_dm((const uint8_t*)lv_event_get_user_data(e)); }
 
 static void favourites(lv_obj_t* list) {
   lv_obj_t* strip = nullptr;
@@ -114,7 +118,6 @@ static void favourites(lv_obj_t* list) {
     lv_obj_set_size(b, 56, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_ver(b, 3, 0);
     lv_obj_set_style_radius(b, 8, 0);
-    focus_style(b);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(b, 2, 0);
@@ -125,7 +128,9 @@ static void favourites(lv_obj_t* list) {
     lv_obj_set_size(l, 52, lv_font_get_line_height(ui::font_small));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_add_event_cb(b, fav_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    memcpy(g_fav_keys[n], ct.pub_key, 32);
+    lv_obj_add_event_cb(b, fav_cb, LV_EVENT_CLICKED, g_fav_keys[n]);
+    ui::solid_focus(b);
     lv_group_add_obj(ui::group(), b);
     n++;
   }
@@ -171,6 +176,7 @@ void list_refresh() {
 // ---------------------------------------------------------------- new conversation
 static void go(lv_event_t* e) { show((View)(intptr_t)lv_event_get_user_data(e)); }
 
+static bool pasted_link(const char* text);
 void build_new_menu(lv_obj_t* root) {
   ui::header(root, "Nouvelle conversation");
   lv_obj_t* col = screen_column(root);
@@ -178,6 +184,8 @@ void build_new_menu(lv_obj_t* root) {
   ui::row(col, LV_SYMBOL_DOWNLOAD, "Rejoindre un canal privé", "Avec la clé qu’on vous a partagée", nullptr, go, (void*)(intptr_t)View::JoinKey);
   ui::row(col, LV_SYMBOL_PLUS, "Créer un canal privé", "Une clé neuve, à partager par QR code", nullptr, go, (void*)(intptr_t)View::CreatePrivate);
   ui::row(col, LV_SYMBOL_ENVELOPE, "Message direct", "Écrire à un de vos contacts", nullptr, go, (void*)(intptr_t)View::Contacts);
+  if (!strncasecmp(ui::clipboard(), "meshcore://", 11))
+    ui::row(col, ui::icon::LINK, "Ouvrir le lien copié", ui::clipboard(), nullptr, [](lv_event_t*) { pasted_link(ui::clipboard()); }, nullptr);
   ui::focus(first);
 }
 
@@ -214,7 +222,45 @@ static bool open_channel_named(const char* name) {
   return false;
 }
 
+bool join_link(const char* url) {
+  msg::MeshLink ml;
+  if (!msg::parse_mesh_link(url, ml)) { ui::toast("Lien MeshCore illisible", ui::Toast::Error); return false; }
+  if (ml.channel) {
+    if (open_channel_named(ml.name)) return true;
+    char b64[64];
+    msg::base64_encode(ml.key, (size_t)ml.key_len, b64, sizeof b64);
+    if (!mesh_api::channel_add(ml.name, b64)) { ui::toast("Plus de place pour un canal", ui::Toast::Error); return false; }
+    ui::toast("Canal rejoint", ui::Toast::Ok);
+    return open_channel_named(ml.name);
+  }
+  mesh_api::Contact ct;
+  if (!mesh_api::contact_find(ml.key, 32, ct)) {
+    ct = mesh_api::Contact{};
+    memcpy(ct.pub_key, ml.key, 32);
+    memcpy(ct.name, ml.name, sizeof ct.name);
+    ct.type = ml.type;
+    if (!mesh_api::contact_add(ct)) { ui::toast("Carnet plein : contact non ajouté", ui::Toast::Error); return false; }
+    ui::toast("Contact ajouté", ui::Toast::Ok);
+  }
+  if (ct.type == mesh_api::TYPE_CHAT) { open_chat(msgstore::add_dm(ct.pub_key, ct.name)); return true; }
+  char arg[72] = "key:";
+  for (int i = 0; i < 32; i++) snprintf(arg + 4 + 2 * i, 3, "%02x", ct.pub_key[i]);
+  ui::open("nodes", arg);
+  return true;
+}
+
+// A link pasted in a join form wins over the other fields. The text is copied: joining rebuilds the screen.
+static bool pasted_link(const char* text) {
+  while (*text == ' ') text++;
+  if (strncasecmp(text, "meshcore://", 11)) return false;
+  char url[msg::MAX_URL + 1];
+  snprintf(url, sizeof url, "%s", text);
+  join_link(url);
+  return true;
+}
+
 static void join_hashtag_cb(lv_event_t*) {
+  if (pasted_link(lv_textarea_get_text(g_f1))) return;
   char name[32];
   msg::hashtag_name(lv_textarea_get_text(g_f1), name, sizeof name);
   if (strlen(name) < 2) { ui::toast("Donnez un nom au canal", ui::Toast::Warn); return; }
@@ -250,6 +296,7 @@ void build_join_hashtag(lv_obj_t* root) {
 static void join_key_cb(lv_event_t*) {
   const char* name = lv_textarea_get_text(g_f1);
   char b64[64];
+  if (pasted_link(name) || pasted_link(lv_textarea_get_text(g_f2))) return;
   if (!*name) { ui::toast("Donnez un nom au canal", ui::Toast::Warn); ui::focus(g_f1); return; }
   if (!msg::normalize_psk(lv_textarea_get_text(g_f2), b64, sizeof b64)) {
     ui::toast("Clé invalide : 16 ou 32 octets en base64 ou en hexadécimal", ui::Toast::Error);
@@ -271,11 +318,14 @@ void build_join_key(lv_obj_t* root) {
   lv_obj_t* col = screen_column(root);
   field_label(col, "Nom");
   g_f1 = ui::textarea(col, "Club radio", true);
-  lv_textarea_set_max_length(g_f1, 30);
+  lv_textarea_set_max_length(g_f1, msg::MAX_URL);   // room for a pasted meshcore:// link
   field_label(col, "Clé partagée");
-  g_f2 = ui::textarea(col, "base64 ou hexadécimal", true);
+  g_f2 = ui::textarea(col, "Clé ou lien meshcore://", true);
   lv_obj_set_style_text_font(g_f2, ui::font_small, 0);
-  lv_textarea_set_max_length(g_f2, 88);
+  lv_textarea_set_max_length(g_f2, msg::MAX_URL);
+  lv_obj_add_event_cb(g_f1, [](lv_event_t*) {   // Enter: a pasted link joins at once, else on to the key
+    if (!pasted_link(lv_textarea_get_text(g_f1))) ui::focus(g_f2);
+  }, LV_EVENT_READY, nullptr);
   enter_submits(g_f2, join_key_cb);
   submit_row(col, "Rejoindre", join_key_cb);
   ui::focus(g_f1);
@@ -320,51 +370,106 @@ void build_create_private(lv_obj_t* root) {
 }
 
 // ---------------------------------------------------------------- contacts
-static void contact_cb(lv_event_t* e) {
-  int i = (int)(intptr_t)lv_event_get_user_data(e);
-  mesh_api::Contact ct;
-  if (!mesh_api::contact_at(i, ct)) return;
-  open_chat(msgstore::add_dm(ct.pub_key, ct.name));
+// One page of rows at a time: up to 350 contacts would exhaust internal RAM as LVGL objects.
+static constexpr int CONTACT_PAGE = 30;
+static mesh_api::Contact* g_people;   // chat contacts, most recently heard first (PSRAM)
+static int g_npeople, g_page_at;
+static lv_obj_t *g_find, *g_people_list;
+
+void contacts_free() {
+  free(g_people);
+  g_people = nullptr;
+  g_npeople = 0;
 }
 
-// The node keeps up to 350 contacts; a row each would exhaust internal RAM (LVGL objects).
-static constexpr int MAX_CONTACT_ROWS = 40;
+static void load_people() {
+  contacts_free();
+  int n = mesh_api::contact_count();
+  if (n <= 0) return;
+  g_people = (mesh_api::Contact*)malloc(sizeof(mesh_api::Contact) * n);
+  if (!g_people) return;
+  for (int i = 0; i < n; i++)
+    if (mesh_api::contact_at(i, g_people[g_npeople]) && g_people[g_npeople].type == mesh_api::TYPE_CHAT) g_npeople++;
+  qsort(g_people, g_npeople, sizeof *g_people, [](const void* a, const void* b) {
+    uint32_t x = ((const mesh_api::Contact*)a)->last_heard, y = ((const mesh_api::Contact*)b)->last_heard;
+    return x < y ? 1 : x > y ? -1 : 0;
+  });
+}
 
-void build_contacts(lv_obj_t* root) {
-  ui::header(root, "Message direct");
-  lv_obj_t* col = screen_column(root);
+static void contact_cb(lv_event_t* e) { open_dm(g_people[(int)(intptr_t)lv_event_get_user_data(e)].pub_key); }
+
+static lv_obj_t* people_rows();
+static void page_async(void* dir) {
+  if (g_view != View::Contacts || !g_root) return;
+  g_page_at += (int)(intptr_t)dir * CONTACT_PAGE;
+  lv_group_focus_obj(g_find);   // never clean the focused row
+  if (lv_obj_t* first = people_rows()) lv_group_focus_obj(first);
+}
+static void page_cb(lv_event_t* e) { lv_async_call(page_async, lv_event_get_user_data(e)); }
+
+// Typing with a row focused goes on filtering.
+static void row_key(lv_event_t* e) {
+  uint32_t k = lv_event_get_key(e);
+  if (k < 32 || k >= 127) return;
+  lv_group_focus_obj(g_find);
+  lv_textarea_add_char(g_find, k);
+}
+
+// Rebuilds the rows for the query and page; returns the first contact row.
+static lv_obj_t* people_rows() {
+  lv_obj_clean(g_people_list);
+  const char* q = lv_textarea_get_text(g_find);
+  int match = 0, shown = 0;
   lv_obj_t* first = nullptr;
-  mesh_api::Contact ct;
-  struct Top { int idx; uint32_t heard; } top[MAX_CONTACT_ROWS];
-  int nt = 0, total = 0;
-  for (int i = 0; mesh_api::contact_at(i, ct); i++) {   // most recently heard first
-    if (ct.type != mesh_api::TYPE_CHAT) continue;
-    total++;
-    int pos;
-    if (nt < MAX_CONTACT_ROWS) pos = nt++;
-    else if (ct.last_heard > top[nt - 1].heard) pos = nt - 1;
-    else continue;
-    while (pos > 0 && top[pos - 1].heard < ct.last_heard) { top[pos] = top[pos - 1]; pos--; }
-    top[pos] = {i, ct.last_heard};
-  }
-  for (int k = 0; k < nt; k++) {
-    int i = top[k].idx;
-    if (!mesh_api::contact_at(i, ct)) continue;
+  if (g_page_at > 0) ui::row(g_people_list, LV_SYMBOL_UP, "Précédents", nullptr, nullptr, page_cb, (void*)(intptr_t)-1);
+  for (int i = 0; i < g_npeople; i++) {
+    const mesh_api::Contact& ct = g_people[i];
+    if (*q && !msg::fold_contains(ct.name, q)) continue;
+    if (match++ < g_page_at || shown >= CONTACT_PAGE) continue;
     char detail[40];
     if (ct.path_len < 0) snprintf(detail, sizeof detail, "Chemin inconnu");
     else if (ct.path_len == 0) snprintf(detail, sizeof detail, "À portée directe");
     else snprintf(detail, sizeof detail, "%d saut%s", ct.path_len, ct.path_len > 1 ? "s" : "");
-    lv_obj_t* r = ui::row(col, nullptr, ct.name, detail, nullptr, contact_cb, (void*)(intptr_t)i);
+    lv_obj_t* r = ui::row(g_people_list, nullptr, ct.name, detail, nullptr, contact_cb, (void*)(intptr_t)i);
     lv_obj_t* av = avatar(r, ct.name, false, 26);
     lv_obj_move_to_index(av, 0);
+    lv_obj_add_event_cb(r, row_key, LV_EVENT_KEY, nullptr);
     if (!first) first = r;
+    shown++;
   }
-  if (total > nt) hint(col, "Seuls les 40 contacts entendus le plus récemment sont affichés.");
-  if (!first) {
+  if (match > g_page_at + shown) {
+    char t[48];
+    snprintf(t, sizeof t, "Suivants (%d restants)", match - g_page_at - shown);
+    ui::row(g_people_list, LV_SYMBOL_DOWN, t, nullptr, nullptr, page_cb, (void*)(intptr_t)1);
+  }
+  if (!match) hint(g_people_list, "Aucun contact ne porte ce nom.");
+  return first;
+}
+
+void build_contacts(lv_obj_t* root) {
+  ui::header(root, "Message direct");
+  lv_obj_t* col = screen_column(root);
+  load_people();
+  g_page_at = 0;
+  if (!g_npeople) {
     ui::empty_state(col, LV_SYMBOL_ENVELOPE, "Aucun contact",
                     "Les contacts apparaissent quand leurs annonces sont reçues. Patientez ou envoyez la vôtre.");
     return;
   }
-  ui::focus(first);
+  g_find = ui::textarea(col, "Chercher un nom…", true);
+  lv_textarea_set_max_length(g_find, 24);
+  g_people_list = lv_obj_create(col);
+  lv_obj_remove_style_all(g_people_list);
+  lv_obj_set_size(g_people_list, lv_pct(100), LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(g_people_list, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(g_people_list, 4, 0);
+  lv_obj_add_event_cb(g_find, [](lv_event_t*) { g_page_at = 0; people_rows(); }, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_add_event_cb(g_find, [](lv_event_t*) {   // Enter opens the first match
+    const char* q = lv_textarea_get_text(g_find);
+    for (int i = 0; i < g_npeople; i++)
+      if (!*q || msg::fold_contains(g_people[i].name, q)) { open_dm(g_people[i].pub_key); return; }
+  }, LV_EVENT_READY, nullptr);
+  lv_obj_t* first = people_rows();
+  ui::focus(first ? first : g_find);
 }
 }  // namespace msgapp

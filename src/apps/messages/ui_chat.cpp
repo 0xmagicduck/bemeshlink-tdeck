@@ -2,6 +2,7 @@
 #include "messages_ui.h"
 #include "msg_codec.h"
 #include "core/mesh_api.h"
+#include "core/gps.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -22,7 +23,44 @@ static lv_obj_t *g_bar, *g_ta, *g_plus, *g_send, *g_count;
 static lv_obj_t *g_reply_bar, *g_reply_x;
 static char g_reply_prefix[96];          // "@[name]\n>snippet\n" while replying
 static char g_me[32];
-static bool g_channel;
+static bool g_channel, g_room;
+static char g_reply_who[48], g_reply_pv[64];   // what the reply bar shows
+static Conv* g_chat_conv;                // the conversation on screen (g_conv may already be the next one)
+
+// ---------------------------------------------------------------- drafts
+// shortcut: the last 6 unsent texts, in RAM; write them to storage if they should survive a reboot.
+struct Draft { char path[24], text[msg::MAX_TEXT + 4], reply[96], who[48], pv[64]; };
+static constexpr int DRAFTS = 6;
+static Draft* g_drafts;
+static int g_draft_next;
+
+static Draft* find_draft(const Conv* c) {
+  if (!g_drafts || !c) return nullptr;
+  char p[24];
+  msgstore::path_of(c, p, sizeof p);   // the identity of a conversation: slots are reused
+  for (int i = 0; i < DRAFTS; i++) if (!strcmp(g_drafts[i].path, p)) return &g_drafts[i];
+  return nullptr;
+}
+const char* draft_of(const Conv* c) {
+  Draft* d = find_draft(c);
+  return d ? d->text : nullptr;
+}
+void draft_forget(const Conv* c) {
+  if (Draft* d = find_draft(c)) d->path[0] = 0;
+}
+static void draft_save(const Conv* c, const char* text) {
+  draft_forget(c);
+  if (!*text) return;
+  if (!g_drafts) g_drafts = (Draft*)calloc(DRAFTS, sizeof(Draft));
+  if (!g_drafts) return;
+  Draft& d = g_drafts[g_draft_next];
+  g_draft_next = (g_draft_next + 1) % DRAFTS;
+  msgstore::path_of(c, d.path, sizeof d.path);
+  snprintf(d.text, sizeof d.text, "%s", text);
+  snprintf(d.reply, sizeof d.reply, "%s", g_reply_prefix);
+  snprintf(d.who, sizeof d.who, "%s", g_reply_who);
+  snprintf(d.pv, sizeof d.pv, "%s", g_reply_pv);
+}
 
 static Msg* find(uint32_t id) {
   for (int i = g_n - 1; i >= 0; i--) if (g_msgs[i].id == id) return &g_msgs[i];
@@ -220,7 +258,7 @@ static lv_obj_t* make_bubble(lv_obj_t* parent, const Msg& m, bool cont) {
 
   int inner = BUBBLE_W - 18;
   lv_color_t on = own && !failed ? ui::color::on_accent : ui::color::text;
-  if (g_channel && !own && m.sender[0] && !cont) {
+  if ((g_channel || g_room) && !own && m.sender[0] && !cont) {
     lv_obj_t* s = small(b, m.sender, sender_color(m.sender));
     lv_obj_set_style_max_width(s, inner, 0);
   }
@@ -450,9 +488,7 @@ static lv_obj_t* emoji_grid(lv_obj_t* parent, const char* const* list, int count
     lv_obj_set_style_radius(b, 8, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(b, ui::color::surface2, 0);
-    lv_obj_set_style_bg_color(b, ui::color::line, LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_color(b, ui::color::accent, LV_STATE_FOCUS_KEY);
+    yellow_key(b);
     lv_obj_t* l = lv_label_create(b);
     lv_label_set_text(l, list[i]);
     lv_obj_center(l);
@@ -491,6 +527,15 @@ static void open_insert(lv_event_t*) {
       lv_textarea_add_text(g_ta, ui::clipboard());
     }, nullptr);
   }
+  static char here[32];
+  gps::Fix fix = gps::fix();
+  mesh_api::SelfInfo self = mesh_api::self();
+  bool live = gps::enabled() && fix.valid;
+  if (live || self.lat != 0 || self.lon != 0) {
+    snprintf(here, sizeof here, "%.5f, %.5f", live ? fix.lat : self.lat, live ? fix.lon : self.lon);
+    lv_obj_t* r = ui::row(body, ui::icon::LOCATION, "Ma position", live ? "Position GPS" : "Position annoncée", nullptr, quick_insert, here);
+    if (!first) first = r;
+  }
   static const char* recent[6];   // the grid keeps pointers: static, refreshed each time the sheet opens
   int nr = ui::emoji_recent(recent, 6);
   if (nr) {
@@ -519,14 +564,7 @@ static void clear_reply() {
   if (g_reply_bar) { lv_obj_delete(g_reply_bar); g_reply_bar = nullptr; g_reply_x = nullptr; regroup(); }
 }
 
-static void start_reply(const Msg& m) {
-  clear_reply();
-  bool own = m.flags & msgstore::F_OUT;
-  const char* name = g_channel ? m.sender : (own ? g_me : g_conv->name);
-  msg::Reply rp;
-  const char* quoted = msg::parse_reply(m.text, rp) ? rp.body : m.text;
-  if (msg::build_reply_prefix(g_reply_prefix, sizeof g_reply_prefix, name, quoted) < 0) { g_reply_prefix[0] = 0; return; }
-
+static void show_reply_bar() {
   g_reply_bar = lv_obj_create(lv_obj_get_parent(g_bar));
   lv_obj_remove_style_all(g_reply_bar);
   lv_obj_set_size(g_reply_bar, lv_pct(100), LV_SIZE_CONTENT);
@@ -547,19 +585,27 @@ static void start_reply(const Msg& m) {
   lv_obj_set_style_border_width(col, 2, 0);
   lv_obj_set_style_border_color(col, ui::color::accent, 0);
   lv_obj_set_style_pad_left(col, 6, 0);
-  char who[48];
-  snprintf(who, sizeof who, "Réponse à %s", own ? "vous-même" : name);
   int line = lv_font_get_line_height(ui::font_small);
-  lv_obj_t* a = small(col, who, ui::color::accent);
+  lv_obj_t* a = small(col, g_reply_who, ui::color::accent);
   lv_obj_set_size(a, lv_pct(100), line);
   lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
-  char pv[64];
-  msgstore::make_preview(pv, sizeof pv, false, false, nullptr, quoted);
-  lv_obj_t* s = small(col, pv, ui::color::text_dim);
+  lv_obj_t* s = small(col, g_reply_pv, ui::color::text_dim);
   lv_obj_set_size(s, lv_pct(100), line);
   lv_label_set_long_mode(s, LV_LABEL_LONG_DOT);
   g_reply_x = icon_button(g_reply_bar, LV_SYMBOL_CLOSE, [](lv_event_t*) { clear_reply(); update_counter(); ui::focus(g_ta); }, nullptr);
   lv_obj_set_size(g_reply_x, 28, 28);
+}
+
+static void start_reply(const Msg& m) {
+  clear_reply();
+  bool own = m.flags & msgstore::F_OUT;
+  const char* name = g_channel || (g_room && !own) ? m.sender : (own ? g_me : g_conv->name);
+  msg::Reply rp;
+  const char* quoted = msg::parse_reply(m.text, rp) ? rp.body : m.text;
+  if (msg::build_reply_prefix(g_reply_prefix, sizeof g_reply_prefix, name, quoted) < 0) { g_reply_prefix[0] = 0; return; }
+  snprintf(g_reply_who, sizeof g_reply_who, "Réponse à %s", own ? "vous-même" : name);
+  msgstore::make_preview(g_reply_pv, sizeof g_reply_pv, false, false, nullptr, quoted);
+  show_reply_bar();
   regroup();
   ui::focus(g_ta);
   update_counter();
@@ -593,15 +639,29 @@ static void retry_cb(lv_event_t*) {
   sheet_close();
   retry(g_conv, g_action_id);
 }
+static uint8_t g_same_keys[4][32];
+static void open_private(const uint8_t* key) {
+  mesh_api::Contact ct;
+  if (mesh_api::contact_find(key, 32, ct)) open_chat(msgstore::add_dm(ct.pub_key, ct.name));
+}
 static void private_cb(lv_event_t*) {
   Msg* m = find(g_action_id);
   sheet_close();
   if (!m) return;
   mesh_api::Contact ct;
-  for (int i = 0; mesh_api::contact_at(i, ct); i++) {
-    if (!strcmp(ct.name, m->sender)) { open_chat(msgstore::add_dm(ct.pub_key, ct.name)); return; }
+  char labels[4][48];
+  ui::MenuItem items[4];
+  int n = 0;
+  for (int i = 0; n < 4 && mesh_api::contact_at(i, ct); i++) {
+    if (ct.type != mesh_api::TYPE_CHAT || strcmp(ct.name, m->sender)) continue;
+    memcpy(g_same_keys[n], ct.pub_key, 32);
+    snprintf(labels[n], sizeof labels[n], "%.30s · %02x%02x %02x%02x", ct.name, ct.pub_key[0], ct.pub_key[1], ct.pub_key[2], ct.pub_key[3]);
+    items[n] = {ui::icon::USER, labels[n], false};
+    n++;
   }
-  ui::toast("Ce contact n’est pas encore connu de votre nœud", ui::Toast::Warn);
+  if (n == 1) open_private(g_same_keys[0]);
+  else if (n > 1) ui::menu("Plusieurs contacts portent ce nom", items, n, [](int i, void*) { if (i >= 0) open_private(g_same_keys[i]); }, nullptr);
+  else ui::toast("Ce contact n’est pas encore connu de votre nœud", ui::Toast::Warn);
 }
 
 // A link as a QR code to open on a phone: the T-Deck has no browser. Back closes it.
@@ -666,17 +726,32 @@ static void open_qr() {
   sheet_finish(s, copy);
 }
 
-static void link_cb(lv_event_t* e) {
+// i-th link of the sheet's message (a quote reply's own body only), as QR target.
+static bool action_url(int i, char* out, size_t cap) {
   Msg* m = find(g_action_id);
-  sheet_close();
-  if (!m) return;
-  msg::Reply rp;   // links of a quote reply's own body only, as the sheet listed them
+  if (!m) return false;
+  msg::Reply rp;
   const char* txt = msg::parse_reply(m->text, rp) ? rp.body : m->text;
   msg::Link lk[MAX_LINKS];
-  int i = (int)(intptr_t)lv_event_get_user_data(e);
-  if (i >= msg::find_links(txt, lk, MAX_LINKS)) return;
-  msg::link_url(txt, lk[i], g_qr_url, sizeof g_qr_url);
-  open_qr();
+  if (i >= msg::find_links(txt, lk, MAX_LINKS)) return false;
+  msg::link_url(txt, lk[i], out, cap);
+  return true;
+}
+static void link_cb(lv_event_t* e) {
+  bool ok = action_url((int)(intptr_t)lv_event_get_user_data(e), g_qr_url, sizeof g_qr_url);
+  sheet_close();
+  if (ok) open_qr();
+}
+static void join_cb(lv_event_t* e) {
+  char url[msg::MAX_URL + 1];
+  bool ok = action_url((int)(intptr_t)lv_event_get_user_data(e), url, sizeof url);
+  sheet_close();
+  if (ok) join_link(url);
+}
+static double g_lat, g_lon;   // coordinates found in the sheet's message
+static void map_cb(lv_event_t*) {
+  sheet_close();
+  leave_for_map(g_lat, g_lon);
 }
 
 static void open_actions(uint32_t id) {
@@ -693,9 +768,9 @@ static void open_actions(uint32_t id) {
   snprintf(snr, sizeof snr, "%.1f", m->snr4 / 4.0);
   if (char* dot = strchr(snr, '.')) *dot = ',';
   if (own) snprintf(title, sizeof title, "Vous · %s", t);
-  else if (m->hops == 0xFF) snprintf(title, sizeof title, "%s · %s", g_channel ? m->sender : g_conv->name, t);
-  else if (m->hops == 0) snprintf(title, sizeof title, "%s · %s · direct · SNR %s dB", g_channel ? m->sender : g_conv->name, t, snr);
-  else snprintf(title, sizeof title, "%s · %s · %u saut%s · SNR %s dB", g_channel ? m->sender : g_conv->name, t,
+  else if (m->hops == 0xFF) snprintf(title, sizeof title, "%s · %s", g_channel || g_room ? m->sender : g_conv->name, t);
+  else if (m->hops == 0) snprintf(title, sizeof title, "%s · %s · direct · SNR %s dB", g_channel || g_room ? m->sender : g_conv->name, t, snr);
+  else snprintf(title, sizeof title, "%s · %s · %u saut%s · SNR %s dB", g_channel || g_room ? m->sender : g_conv->name, t,
                 m->hops, m->hops > 1 ? "s" : "", snr);
   lv_obj_t* body = sheet_open(title);
   lv_obj_t* row = lv_obj_create(body);
@@ -712,9 +787,7 @@ static void open_actions(uint32_t id) {
     lv_obj_set_style_radius(b, 17, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(b, ui::color::surface2, 0);
-    lv_obj_set_style_bg_color(b, ui::color::line, LV_STATE_FOCUSED);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_color(b, ui::color::accent, LV_STATE_FOCUS_KEY);
+    yellow_key(b);
     lv_obj_t* l = lv_label_create(b);
     lv_label_set_text(l, e);
     lv_obj_center(l);
@@ -728,9 +801,23 @@ static void open_actions(uint32_t id) {
   int nl = msg::find_links(txt, lk, MAX_LINKS);
   lv_obj_t* link_row = nullptr;   // a message with a link is most likely opened for it: focus lands there
   for (int i = 0; i < nl; i++) {
+    char url[msg::MAX_URL + 1], name[56];
+    msg::link_url(txt, lk[i], url, sizeof url);
+    msg::MeshLink ml;
+    if (msg::parse_mesh_link(url, ml)) {
+      snprintf(name, sizeof name, "%s %s", ml.channel ? "Rejoindre" : "Ajouter", ml.name);
+      lv_obj_t* j = ui::row(body, LV_SYMBOL_PLUS, name, ml.channel ? "Canal reçu par lien" : "Contact reçu par lien", nullptr, join_cb, (void*)(intptr_t)i);
+      if (!link_row) link_row = j;
+    }
     char sh[48];
     msg::link_short(txt, lk[i], sh, sizeof sh, 40);
     lv_obj_t* r = ui::row(body, ui::icon::QR, "Ouvrir sur le téléphone", sh, nullptr, link_cb, (void*)(intptr_t)i);
+    if (!link_row) link_row = r;
+  }
+  if (msg::find_coords(txt, g_lat, g_lon)) {
+    char at[32];
+    snprintf(at, sizeof at, "%.5f, %.5f", g_lat, g_lon);
+    lv_obj_t* r = ui::row(body, LV_SYMBOL_GPS, "Voir sur la carte", at, nullptr, map_cb, nullptr);
     if (!link_row) link_row = r;
   }
   ui::row(body, LV_SYMBOL_LEFT, "Répondre", nullptr, nullptr, reply_cb, nullptr);
@@ -742,7 +829,7 @@ static void open_actions(uint32_t id) {
     ui::clipboard_set(msg::parse_reply(m->text, rp) ? rp.body : m->text);
     ui::toast("Texte copié", ui::Toast::Ok);
   }, nullptr);
-  if (g_channel && !own && m->sender[0]) {
+  if ((g_channel || g_room) && !own && m->sender[0]) {
     char t2[48];
     snprintf(t2, sizeof t2, "Mentionner %s", m->sender);
     ui::row(body, "@", t2, nullptr, nullptr, mention_cb, nullptr);
@@ -788,6 +875,8 @@ void build_chat(lv_obj_t* root) {
   if (!g_conv) { show(View::List); return; }
   my_name(g_me, sizeof g_me);
   g_channel = g_conv->kind == msgstore::CH;
+  g_room = is_room(g_conv);
+  g_chat_conv = g_conv;
   g_reply_prefix[0] = 0;
   g_reply_bar = g_reply_x = g_more = g_empty = g_gear = nullptr;
   mark_read(g_conv);
@@ -870,6 +959,14 @@ void build_chat(lv_obj_t* root) {
   // the textarea goes first so the plus and send buttons sit on its right
   lv_obj_move_to_index(g_count, 1);
   update_counter();
+  if (Draft* d = find_draft(g_conv)) {
+    snprintf(g_reply_prefix, sizeof g_reply_prefix, "%s", d->reply);
+    snprintf(g_reply_who, sizeof g_reply_who, "%s", d->who);
+    snprintf(g_reply_pv, sizeof g_reply_pv, "%s", d->pv);
+    if (g_reply_prefix[0]) show_reply_bar();
+    lv_textarea_set_text(g_ta, d->text);
+    update_counter();
+  }
   regroup();
   scroll_bottom();
   ui::focus(g_ta);
@@ -949,6 +1046,7 @@ bool chat_on_back() {
 
 void chat_destroy() {
   sheet_close();
+  if (g_ta && g_chat_conv && g_chat_conv->kind) draft_save(g_chat_conv, lv_textarea_get_text(g_ta));
   free(g_msgs);
   g_msgs = nullptr;
   g_n = 0;

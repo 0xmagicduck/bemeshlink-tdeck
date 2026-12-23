@@ -100,6 +100,10 @@ lv_obj_t* reader(lv_obj_t* root);
 lv_obj_t* action_bar(lv_obj_t* root, const char* hint = nullptr);
 
 // ---- rows and lists ----
+// For rows an app builds itself: the yellow fill of the kit while focused. Call once the children exist;
+// labels that set their own colour need paint_label() to turn black with it.
+void solid_focus(lv_obj_t* obj);
+void paint_label(lv_obj_t* label, lv_opa_t focus_opa);
 // Focusable row: icon, title, detail line, right-hand value. Returns the row (user data = user).
 // Focus paints the row yellow with black text; children created by the kit follow automatically.
 lv_obj_t* row(lv_obj_t* list, const char* icon, const char* title, const char* detail,
