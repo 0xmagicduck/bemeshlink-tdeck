@@ -288,6 +288,14 @@ void paint_label(lv_obj_t* l, lv_opa_t opa) {
   lv_obj_add_style(l, opa == LV_OPA_COVER ? &st_paint : &st_paint_dim, ON_FOCUS);
 }
 
+void solid_focus(lv_obj_t* o) {
+  lv_obj_set_style_bg_color(o, color::accent, LV_STATE_FOCUSED);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_STATE_FOCUSED);
+  lv_obj_set_style_text_color(o, color::on_accent, LV_STATE_FOCUSED);
+  lv_obj_set_style_outline_width(o, 0, LV_STATE_FOCUS_KEY);
+  focus_surface(o, false);
+}
+
 // ---------------- layout ----------------
 static void back_cb(lv_event_t*) { back(); }
 

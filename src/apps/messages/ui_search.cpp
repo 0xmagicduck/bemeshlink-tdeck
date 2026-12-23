@@ -13,7 +13,7 @@ static char g_query[48];
 static lv_obj_t *g_ta, *g_results;
 
 // What a result row opens. Rows point into this table (rebuilt with the results).
-struct Hit { Conv* conv; uint32_t id; int contact; };   // contact >= 0: a contact without conversation yet
+struct Hit { Conv* conv; uint32_t id; uint8_t key[32]; };   // conv null: a contact without conversation yet
 static constexpr int MAX_NAMES = 8, MAX_MSGS = 30;
 static Hit g_hits[MAX_NAMES * 2 + MAX_MSGS];
 static int g_nhits;
@@ -21,9 +21,9 @@ static int g_nhits;
 static void hit_cb(lv_event_t* e) {
   Hit& h = g_hits[(int)(intptr_t)lv_event_get_user_data(e)];
   Conv* c = h.conv;
-  if (h.contact >= 0) {
+  if (!c) {
     mesh_api::Contact ct;
-    if (!mesh_api::contact_at(h.contact, ct)) return;
+    if (!mesh_api::contact_find(h.key, 32, ct)) return;
     c = msgstore::add_dm(ct.pub_key, ct.name);
   }
   g_jump_id = h.id;
@@ -51,14 +51,16 @@ static void run(bool with_messages) {
   for (int i = 0; i < n && shown < MAX_NAMES; i++) {
     Conv* c = msgstore::at(order[i]);
     if (!usable(c) || !msg::fold_contains(c->name, g_query)) continue;
-    hit_row(c->kind == msgstore::CH ? "#" : LV_SYMBOL_ENVELOPE, c->name, c->preview[0] ? c->preview : nullptr, {c, 0, -1});
+    hit_row(c->kind == msgstore::CH ? "#" : LV_SYMBOL_ENVELOPE, c->name, c->preview[0] ? c->preview : nullptr, {c, 0, {}});
     shown++;
   }
   mesh_api::Contact ct;
   shown = 0;
   for (int i = 0; mesh_api::contact_at(i, ct) && shown < MAX_NAMES; i++) {
     if (ct.type != mesh_api::TYPE_CHAT || !msg::fold_contains(ct.name, g_query) || msgstore::find_dm(ct.pub_key)) continue;
-    hit_row(ui::icon::USER, ct.name, "Contact : écrire un message", {nullptr, 0, i});
+    Hit h{};
+    memcpy(h.key, ct.pub_key, 32);
+    hit_row(ui::icon::USER, ct.name, "Contact : écrire un message", h);
     shown++;
   }
 
@@ -82,7 +84,7 @@ static void run(bool with_messages) {
       format_day(buf[k].ts, day, sizeof day);
       bool own = buf[k].flags & msgstore::F_OUT;
       snprintf(title, sizeof title, "%s · %s · %s %s", c->name, own ? "Vous" : buf[k].sender[0] ? buf[k].sender : c->name, day, t);
-      lv_obj_t* r = hit_row(c->kind == msgstore::CH ? "#" : LV_SYMBOL_ENVELOPE, buf[k].text, title, {c, buf[k].id, -1});
+      lv_obj_t* r = hit_row(c->kind == msgstore::CH ? "#" : LV_SYMBOL_ENVELOPE, buf[k].text, title, {c, buf[k].id, {}});
       (void)r;
       found++;
     }

@@ -96,7 +96,8 @@ int main(int argc, char** argv) {
     for (int i = 0; i < APP_COUNT; i++) script += std::string(";open:") + APPS[i]->id + ";shot:" + APPS[i]->id + ";home";
   }
   char* s = strdup(script.c_str());
-  for (char* step = strtok(s, ";"); step; step = strtok(nullptr, ";")) {
+  char* rest = nullptr;   // the UI uses strtok itself (recent emoji): keep our own cursor
+  for (char* step = strtok_r(s, ";", &rest); step; step = strtok_r(nullptr, ";", &rest)) {
     char* arg = strchr(step, ':');
     if (arg) *arg++ = 0;
     if (!strcmp(step, "open")) { ui::open(arg); run_ms(400); }

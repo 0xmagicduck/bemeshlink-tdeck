@@ -315,4 +315,67 @@ bool parse_trace(const uint8_t* raw, int len, uint32_t tag, float final_snr, Tra
   return true;
 }
 
+// ---------------------------------------------------------------- telemetry
+namespace {
+struct LppType { uint8_t type, size; bool sign; float div; const char* label; const char* unit; int places; };
+const LppType LPP[] = {
+    {0, 1, false, 1, "Entrée", "", 0},          {1, 1, false, 1, "Sortie", "", 0},
+    {2, 2, true, 100, "Analogique", "", 2},     {3, 2, true, 100, "Sortie analogique", "", 2},
+    {100, 4, false, 1, "Valeur", "", 0},        {101, 2, false, 1, "Luminosité", "lux", 0},
+    {102, 1, false, 1, "Présence", "", 0},      {103, 2, true, 10, "Température", "°C", 1},
+    {104, 1, false, 2, "Humidité", "%", 0},     {115, 2, false, 10, "Pression", "hPa", 1},
+    {116, 2, false, 100, "Tension", "V", 2},    {117, 2, true, 1000, "Courant", "A", 3},
+    {118, 4, false, 1, "Fréquence", "Hz", 0},   {120, 1, false, 1, "Pourcentage", "%", 0},
+    {121, 2, true, 1, "Altitude", "m", 0},      {125, 2, false, 1, "Concentration", "ppm", 0},
+    {128, 2, false, 1, "Puissance", "W", 0},    {130, 4, false, 1000, "Distance", "m", 3},
+    {131, 4, false, 1000, "Énergie", "kWh", 3}, {132, 2, false, 1, "Direction", "°", 0},
+    {133, 4, false, 1, "Horodatage", "", 0},    {LPP_GPS_TYPE, 9, true, 10000, "Position", "", 5},
+    {142, 1, false, 1, "Interrupteur", "", 0},
+};
+const LppType* lpp_type(uint8_t t) {
+  for (const LppType& e : LPP) if (e.type == t) return &e;
+  return nullptr;
+}
+float be_value(const uint8_t* p, int n, bool sign, float div) {
+  int64_t v = 0;
+  for (int i = 0; i < n; i++) v = (v << 8) | p[i];
+  if (sign && (p[0] & 0x80)) v -= (int64_t)1 << (8 * n);
+  return (float)v / div;
+}
+}  // namespace
+
+int parse_lpp(const uint8_t* d, int len, Reading* out, int cap) {
+  int n = 0, o = 0;
+  while (n < cap && o + 2 < len && d[o]) {   // channel 0 = padding
+    const LppType* t = lpp_type(d[o + 1]);
+    if (!t || o + 2 + t->size > len) break;
+    Reading& r = out[n++];
+    r = Reading{d[o], t->type, {0, 0, 0}};
+    const uint8_t* p = d + o + 2;
+    if (t->type == LPP_GPS_TYPE) {
+      r.v[0] = be_value(p, 3, true, 10000);
+      r.v[1] = be_value(p + 3, 3, true, 10000);
+      r.v[2] = be_value(p + 6, 3, true, 100);
+    } else {
+      r.v[0] = be_value(p, t->size, t->sign, t->div);
+    }
+    o += 2 + t->size;
+  }
+  return n;
+}
+
+void format_reading(const Reading& r, char* label, size_t ln, char* value, size_t vn) {
+  const LppType* t = lpp_type(r.type);
+  if (!t) { snprintf(label, ln, "Capteur %u", r.channel); snprintf(value, vn, "?"); return; }
+  // channel 1 is the node itself: its voltage is the battery
+  if (r.channel == 1 && r.type == 116) snprintf(label, ln, "Batterie");
+  else if (r.channel == 1) snprintf(label, ln, "%s", t->label);
+  else snprintf(label, ln, "%s (canal %u)", t->label, r.channel);
+  if (r.type == LPP_GPS_TYPE) snprintf(value, vn, "%.5f, %.5f", r.v[0], r.v[1]);
+  else {
+    snprintf(value, vn, "%.*f%s%s", t->places, r.v[0], *t->unit ? " " : "", t->unit);
+    for (char* p = value; *p; p++) if (*p == '.') *p = ',';
+  }
+}
+
 }  // namespace nodes

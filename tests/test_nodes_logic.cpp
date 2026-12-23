@@ -208,7 +208,27 @@ static void test_trace() {
   assert(!parse_trace(raw, i, tag, 0, r));
 }
 
+static void test_lpp() {
+  const uint8_t d[] = {1, 116, 0x01, 0x92, 1, 103, 0xFF, 0x9C, 2, 104, 97,
+                       3, 136, 0x07, 0xC2, 0x32, 0x00, 0xAA, 0x08, 0x00, 0x15, 0xE0, 0, 0, 0, 0, 0};
+  Reading r[8];
+  assert(parse_lpp(d, sizeof d, r, 8) == 4);
+  char l[40], v[40];
+  format_reading(r[0], l, sizeof l, v, sizeof v);
+  assert(!strcmp(l, "Batterie") && !strcmp(v, "4,02 V"));
+  format_reading(r[1], l, sizeof l, v, sizeof v);
+  assert(!strcmp(v, "-10,0 °C"));
+  format_reading(r[2], l, sizeof l, v, sizeof v);
+  assert(!strcmp(l, "Humidité (canal 2)") && !strcmp(v, "48 %"));
+  assert(r[3].type == LPP_GPS_TYPE && r[3].v[0] > 50.8465f && r[3].v[0] < 50.8467f && r[3].v[2] == 56.0f);
+  assert(parse_lpp(d, 3, r, 8) == 0);                        // truncated value
+  const uint8_t odd[] = {1, 200, 1, 2};
+  assert(parse_lpp(odd, sizeof odd, r, 8) == 0);             // unknown type
+  assert(parse_lpp(d, sizeof d, r, 2) == 2);                 // capacity
+}
+
 int main() {
+  test_lpp();
   test_format();
   test_geo();
   test_select();

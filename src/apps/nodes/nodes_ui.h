@@ -7,7 +7,7 @@
 
 namespace nodes {
 
-enum View : uint8_t { V_LIST, V_DETAIL, V_ME, V_QR, V_STATUS, V_TRACE, V_LOGIN };
+enum View : uint8_t { V_LIST, V_DETAIL, V_ME, V_QR, V_STATUS, V_TRACE, V_LOGIN, V_TELEMETRY, V_PATH, V_CONSOLE, V_FOUND };
 
 extern lv_obj_t* g_root;      // app root; null while the app is closed
 extern View g_view;
@@ -33,5 +33,11 @@ void kfocus(lv_obj_t* o);                        // focus and show the ring even
 void views_on_event(const mesh_api::Event& ev);
 void views_loop();
 void views_reset();           // forget pending requests when the app closes
+
+// Nodes heard but not stored (auto-add off, hop limit, or contact table full): nodes.cpp keeps them.
+constexpr int FOUND_MAX = 12;
+int found_count();
+const mesh_api::Contact& found_at(int i);
+void found_add(const uint8_t* pub_key);
 
 }  // namespace nodes

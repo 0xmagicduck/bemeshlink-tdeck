@@ -114,6 +114,8 @@ int main() {
   char tag[32];
   hashtag_name("  Brussels Mesh ", tag, sizeof tag); assert(!strcmp(tag, "#brussels-mesh"));
   hashtag_name("#BEmesh", tag, sizeof tag); assert(!strcmp(tag, "#bemesh"));
+  hashtag_name("abcdefghijklmnopqrstuvwxyzabcé", tag, sizeof tag);   // too long: cut before the é
+  assert(!strcmp(tag, "#abcdefghijklmnopqrstuvwxyzabc"));
 
   // Retry policy: direct, direct, then reset path and flood; floods only without a path.
   assert(next_retry(0, true) == Retry::Direct);
@@ -226,6 +228,30 @@ int main() {
     // QR side in modules (ECC M, byte mode)
     assert(qr_modules(14) == 21 && qr_modules(26) == 25 && qr_modules(27) == 29);
     assert(qr_modules(MAX_URL) == 53 && qr_modules(MAX_URL + 1) == 0);
+  }
+
+  {   // meshcore:// links
+    MeshLink l;
+    assert(parse_mesh_link("meshcore://channel/add?name=Club+v%C3%A9lo&secret=000102030405060708090a0b0c0d0e0F", l));
+    assert(l.channel && !strcmp(l.name, "Club vélo") && l.key_len == 16 && l.key[15] == 15);
+    assert(parse_mesh_link("meshcore://contact/add?name=Tom&public_key="
+                           "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff&type=2", l));
+    assert(!l.channel && l.type == 2 && l.key_len == 32 && l.key[1] == 0x11 && l.key[31] == 0xff);
+    assert(!parse_mesh_link("meshcore://contact/add?name=Tom&public_key=0011&type=1", l));
+    assert(!parse_mesh_link("meshcore://contact/add?public_key="
+                            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", l));   // no name
+    assert(!parse_mesh_link("meshcore://channel/add?name=x&secret=zz112233445566778899aabbccddeeff", l));
+    assert(!parse_mesh_link("meshcore://channel/add?name=x&secret=0011&type=9", l));
+    assert(!parse_mesh_link("https://bemeshlink.app", l));
+  }
+  {   // coordinates in a message
+    double la, lo;
+    assert(find_coords("Je suis ici : 50.84660, 4.35280 (parc)", la, lo) && la == 50.8466 && lo == 4.3528);
+    assert(find_coords("-33.865,151.209.", la, lo) && la == -33.865);
+    assert(!find_coords("batterie 4.12 V, 3.30 V", la, lo));
+    assert(!find_coords("868.525 250.000", la, lo));         // latitude out of range
+    assert(!find_coords("version 1.2.345 6.789", la, lo));
+    assert(!find_coords("50.846605", la, lo));
   }
 
   assert(color_index("Marie", 8) == color_index("Marie", 8));

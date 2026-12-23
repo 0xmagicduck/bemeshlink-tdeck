@@ -6,7 +6,7 @@
 
 namespace mesh_api {
 
-static Contact g_contacts[8];
+static Contact g_contacts[16];
 static int g_ncontacts;
 static Channel g_channels[8];
 static int g_nchannels;
@@ -94,6 +94,39 @@ bool request_status(const uint8_t*, StatusFn fn, void* ctx) {
   static const uint8_t blob[56] = {0};
   fn(true, blob, sizeof blob, ctx);
   return true;
+}
+bool request_telemetry(const uint8_t*, StatusFn fn, void* ctx) {
+  // ch1: 4.02 V, 21.5 °C, 48 %, 1013.2 hPa, GPS 50.8466 4.3528 56 m; then the zero padding.
+  static const uint8_t lpp[] = {1, 116, 0x01, 0x92, 1, 103, 0x00, 0xD7, 2, 104, 96, 2, 115, 0x27, 0x94,
+                                3, 136, 0x07, 0xC2, 0x32, 0x00, 0xAA, 0x08, 0x00, 0x15, 0xE0, 0, 0, 0};
+  fn(true, lpp, sizeof lpp, ctx);
+  return true;
+}
+bool discover_path(const uint8_t* key, StatusFn fn, void* ctx) {
+  for (int i = 0; i < g_ncontacts; i++)
+    if (!memcmp(g_contacts[i].pub_key, key, 32) && g_contacts[i].path_len < 0) g_contacts[i].path_len = 2;
+  return request_telemetry(key, fn, ctx);
+}
+int contact_max() { return 350; }
+bool contact_add(const Contact& c) {
+  init();
+  Contact x;
+  if (contact_find(c.pub_key, 32, x)) return true;
+  if (g_ncontacts >= (int)(sizeof g_contacts / sizeof g_contacts[0])) return false;
+  g_contacts[g_ncontacts] = c;
+  g_contacts[g_ncontacts].path_len = -1;
+  g_contacts[g_ncontacts++].last_heard = now();
+  return true;
+}
+int contact_path(const uint8_t* key, uint8_t* out, int cap, int& hash_bytes) {
+  Contact c;
+  if (!contact_find(key, 32, c) || c.path_len < 0) return -1;
+  // the scene's repeaters (their keys start 0x28 and 0x72), then unknown ones
+  static const uint8_t hops[8] = {0x28, 0x72, 0x5c, 0x91, 0x0d, 0xe4, 0x3b, 0xa7};
+  hash_bytes = 1;
+  int n = c.path_len < 8 && c.path_len <= cap ? c.path_len : 0;
+  memcpy(out, hops, n);
+  return n;
 }
 void loop() {}
 

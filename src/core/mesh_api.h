@@ -47,6 +47,7 @@ enum EventType : uint8_t {
   EV_CONTACT,         // advert heard / contact discovered: contact, is_new, hops
   EV_RX_RAW,          // every frame received: raw, raw_len, snr, rssi
   EV_CONTROL,         // control packet (e.g. node discovery reply): raw, raw_len, snr
+  EV_CLI_REPLY,       // a repeater / room answered a CLI command: contact, text
 };
 
 struct Event {
@@ -61,6 +62,7 @@ struct Event {
   float snr, rssi;
   const uint8_t* raw;   // EV_RX_RAW: full on-air frame; EV_CONTROL: payload
   int raw_len;
+  const uint8_t* author;  // EV_DIRECT_MSG from a room server: first 4 key bytes of who posted, else null
 };
 
 typedef void (*Listener)(const Event& ev, void* ctx);
@@ -82,6 +84,12 @@ int contact_count();
 bool contact_at(int i, Contact& out);
 bool contact_find(const uint8_t* key_prefix, int prefix_len, Contact& out);
 bool contact_remove(const uint8_t pub_key[32]);
+// Adds by hand (a link, a node discovered while auto-add is off): pub_key, name, type, position and
+// last_advert are used. False when the node is full. EV_CONTACT alone does not mean it was stored.
+bool contact_add(const Contact& c);
+int contact_max();
+// Hops of the known direct path: fills out with hops * hash_bytes bytes; returns hops, -1 if unknown.
+int contact_path(const uint8_t pub_key[32], uint8_t* out, int cap, int& hash_bytes);
 bool contact_set_favourite(const uint8_t pub_key[32], bool fav);
 bool contact_reset_path(const uint8_t pub_key[32]);
 
@@ -102,6 +110,10 @@ bool send_control(const uint8_t* data, int len);
 // Ask a repeater or room server for its status; the reply comes back through fn.
 typedef void (*StatusFn)(bool ok, const uint8_t* data, int len, void* ctx);
 bool request_status(const uint8_t pub_key[32], StatusFn fn, void* ctx);
+// Telemetry (CayenneLPP payload). discover_path floods the same request, so the answer also teaches
+// the node the path to that contact (contact_path once fn runs).
+bool request_telemetry(const uint8_t pub_key[32], StatusFn fn, void* ctx);
+bool discover_path(const uint8_t pub_key[32], StatusFn fn, void* ctx);
 
 void loop();   // device: drains deferred work; called by main loop
 }  // namespace mesh_api

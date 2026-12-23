@@ -27,6 +27,9 @@ typedef void (*LoginFn)(bool ok, bool admin, bool timed_out, void* ctx);
 bool login(const uint8_t key[32], const char* password, LoginFn fn, void* ctx);
 void login_cancel();
 
+// CLI command to a repeater or room we are logged into as admin; the reply arrives as EV_CLI_REPLY.
+bool send_cli(const uint8_t key[32], const char* command, uint32_t& timeout_ms);
+
 // Re-broadcasts the contact's advert zero-hop so nearby nodes can add it.
 bool share_zero_hop(const uint8_t key[32]);
 

@@ -21,6 +21,8 @@ public:
     t.msg_sent = millis(); t.ack = ack; t.contact = c;
     the_mesh.next_ack_idx = (the_mesh.next_ack_idx + 1) % EXPECTED_ACK_TABLE_SIZE;
   }
+  // Keep-alives for a room or repeater that asked for them at login.
+  static void start_connection(const ContactInfo& c, uint16_t keep_alive_secs) { the_mesh.startConnection(c, keep_alive_secs); }
   static void send_flood_scoped(mesh::Packet* pkt) { the_mesh.sendFloodScoped(default_scope(), pkt, 0); }
   // Scope (region) used for the next flood sends; null key = default scope. See MyMesh::sendFloodScoped.
   static TransportKey& send_scope() { return the_mesh.send_scope; }
@@ -34,4 +36,5 @@ public:
 
 extern void (*mesh_reboot_tap)();   // the phone app asked for a reboot
 extern void (*mesh_rx_tap)(float snr, float rssi, const uint8_t raw[], int len);
+extern const uint8_t* mesh_signed_author;   // set while a room post is delivered to the listener
 extern bool (*mesh_response_tap)(const ContactInfo& contact, const uint8_t* data, uint8_t len);

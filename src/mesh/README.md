@@ -15,6 +15,7 @@ Local changes, all marked `BeMeshLink`:
   suspends the loop watchdog.
 - `MyMesh.cpp`: `mesh_rx_tap` at the top of `logRxRaw()` and `mesh_response_tap` at the top of
   `onContactResponse()`.
+- `MyMesh.cpp`: `mesh_signed_author` set around `queueMessage()` in `onSignedMessageRecv()` (room posts).
 
 To update: copy the four files from the new tag, re-apply these changes, bump the tag in
 `platformio.ini`.
