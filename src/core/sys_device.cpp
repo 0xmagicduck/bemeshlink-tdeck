@@ -36,12 +36,18 @@ const char* git_rev() { return BML_GIT_REV; }
 static void adopt(const char* path) {
   char tmp[64];
   snprintf(tmp, sizeof tmp, "%s.tmp", path);
-  if (!SPIFFS.exists(path) && SPIFFS.exists(tmp)) SPIFFS.rename(tmp, path);
+  if (SPIFFS.exists(tmp)) SPIFFS.rename(tmp, path);   // refused when path exists
+}
+// Looks for a side file only when the file is missing: SPIFFS opens are slow.
+static File open_read(const char* path) {
+  File f = SPIFFS.open(path, "r");
+  if (f) return f;
+  adopt(path);
+  return SPIFFS.open(path, "r");
 }
 
 bool file_read(const char* path, void* buf, uint32_t max, uint32_t& len) {
-  adopt(path);
-  File f = SPIFFS.open(path, "r");
+  File f = open_read(path);
   if (!f) return false;
   len = f.read((uint8_t*)buf, max);
   f.close();
@@ -49,8 +55,7 @@ bool file_read(const char* path, void* buf, uint32_t max, uint32_t& len) {
 }
 
 bool file_read_at(const char* path, uint32_t offset, void* buf, uint32_t max, uint32_t& len) {
-  adopt(path);
-  File f = SPIFFS.open(path, "r");
+  File f = open_read(path);
   if (!f) return false;
   bool ok = f.seek(offset);
   len = ok ? f.read((uint8_t*)buf, max) : 0;
@@ -71,7 +76,7 @@ bool file_write(const char* path, const void* buf, uint32_t len) {
 }
 
 bool file_append(const char* path, const void* buf, uint32_t len) {
-  adopt(path);
+  if (!SPIFFS.exists(path)) adopt(path);
   File f = SPIFFS.open(path, "a");
   if (!f) return false;
   bool ok = f.write((const uint8_t*)buf, len) == len;
@@ -87,8 +92,7 @@ bool file_remove(const char* path) {
 }
 
 uint32_t file_size(const char* path) {
-  adopt(path);
-  File f = SPIFFS.open(path, "r");
+  File f = open_read(path);
   if (!f) return 0;
   uint32_t n = f.size();
   f.close();
