@@ -3,13 +3,19 @@
 Le paragraphe d'une version sert de base à ses notes de publication (`release.py --notes`, 2000 octets au
 plus). Voir [docs/RELEASES.md](docs/RELEASES.md).
 
-## Non publié
+## 0.6.0 (23 décembre 2026)
 
-- Publication : tests obligatoires avant la signature, étiquette git `vX.Y.Z`, promotion de la bêta vers
-  la version stable sans recompiler, refus des fichiers non suivis.
-- Compilation reproductible : toutes les bibliothèques sont fixées à une version exacte.
-- Intégration continue : tests, compilation, budget de taille et captures du simulateur.
-- Documentation : README, guide de l'utilisateur, composants tiers, liste de publication.
+- Sécurité : code Bluetooth aléatoire par appareil (Réglages › Bluetooth). Il remplace 123456.
+- Nouvelle application Merle, l'assistant du réseau.
+- Messages : salons, liens meshcore://, Ma position, recherche de contacts, brouillons.
+- Nœuds : console d'administration, télémétrie, chemin, nœuds découverts.
+- Réseau : fiche répéteur, répéteurs suivis avec alertes, Ma province, préfixe libre.
+- Radio : Qui m'entend, voisins, 24 h, test de lien, capture SD, rapport.
+- Apparence (couleurs, fond clair), accueil réorganisable, raccourcis, assistant de démarrage, écran
+  tamisé la nuit.
+- Fiabilité : mémoire jamais effacée sans accord, sauvegardes avant extinction, chien de garde, vraie
+  extinction, téléchargements qui ne bloquent plus, heure par internet.
+- Publication : tests avant signature, étiquette git, promotion de la bêta, intégration continue.
 
 ## 0.5.0 (21 décembre 2026)
 

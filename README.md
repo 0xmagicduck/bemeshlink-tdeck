@@ -11,6 +11,7 @@ on écrit, on lit la carte et on mesure la couverture directement sur l'appareil
 - **Wardrive** : qui vous entend pendant que vous roulez, envoyé à la carte de couverture.
 - **Carte** : hors ligne depuis la carte SD, avec les répéteurs du réseau.
 - **Réseau** et **Radio** : santé du réseau belge, « Suis-je entendu ? », paquets en direct, test de lien.
+- **Merle** : l'assistant de bemeshlink.app, pour poser une question sur le réseau.
 - **Mise à jour** par Wi-Fi, signée, avec retour automatique à la version précédente en cas d'échec.
 - L'application MeshCore du téléphone continue de fonctionner en Bluetooth.
 

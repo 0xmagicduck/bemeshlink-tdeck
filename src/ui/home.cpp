@@ -69,7 +69,7 @@ void home_opened(const char* id) { snprintf(g_last_app, sizeof g_last_app, "%s",
 // ---- keyboard shortcuts ----
 static const struct { const char* id; char key; } SHORTCUTS[] = {
   {"messages", 'm'}, {"nodes", 'n'}, {"wardrive", 'w'}, {"map", 'c'},
-  {"network", 'r'},  {"radio", 'l'}, {"update", 'u'},   {"settings", 's'},
+  {"network", 'r'},  {"merle", 'e'},    {"radio", 'l'}, {"update", 'u'},   {"settings", 's'},
 };
 static char shortcut_of(const char* id) {
   for (auto& s : SHORTCUTS) if (!strcmp(s.id, id)) return s.key;

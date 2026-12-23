@@ -16,6 +16,7 @@
 #include "core/gps.h"
 #include "core/net.h"
 #include "core/storage.h"
+#include "core/power.h"
 
 using namespace radioui;
 
@@ -515,7 +516,10 @@ void build_qr(lv_obj_t* root) {
 }  // namespace
 
 // ---------------------------------------------------------------- public
-void boot() { g_d = new (std::nothrow) Data(); }
+void boot() {
+  g_d = new (std::nothrow) Data();
+  power::at_off([] { if (g_d) flush(); });   // up to 5 s of capture still in RAM
+}
 
 void on_event(const mesh_api::Event& ev) {
   if (!g_d || !ev.raw) return;
