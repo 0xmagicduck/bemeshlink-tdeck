@@ -116,7 +116,7 @@ int main() {
   assert(fmt_size(840 * 1024) == "840 Ko");
   assert(fmt_size(1363148) == "1,3 Mo");
   assert(fmt_size(2 * 1024 * 1024) == "2,0 Mo");
-  assert(fmt_ago(5) == "à l'instant");
+  assert(fmt_ago(5) == "à l’instant");
   assert(fmt_ago(300) == "il y a 5 min");
   assert(fmt_ago(3 * 3600 + 5) == "il y a 3 h");
   assert(fmt_ago(2 * 86400) == "il y a 2 j");

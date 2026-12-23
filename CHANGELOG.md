@@ -12,7 +12,7 @@ plus). Voir [docs/RELEASES.md](docs/RELEASES.md).
 - Réseau : fiche répéteur (aussi depuis Nœuds et Carte), répéteurs suivis avec alertes, Ma province,
   préfixe libre.
 - Radio : Qui m'entend, voisins, 24 h, test de lien, capture SD, rapport.
-- Apparence (couleurs, fond clair), accueil réorganisable, raccourcis, assistant de démarrage, écran
+- Apparence (couleurs, fond clair), accueil réorganisable à cinq colonnes, raccourcis, assistant de démarrage, écran
   tamisé la nuit.
 - Fiabilité : mémoire jamais effacée sans accord, sauvegardes avant extinction, chien de garde, vraie
   extinction, téléchargements qui ne bloquent plus, heure par internet.

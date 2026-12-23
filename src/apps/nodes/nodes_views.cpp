@@ -167,8 +167,8 @@ static void on_delete(lv_event_t*) {
   Contact c;
   if (!find_contact(g_key, c)) return;
   char t[96];
-  snprintf(t, sizeof t, "%s disparaîtra de vos contacts jusqu'à sa prochaine annonce.", c.name);
-  ui::confirm("Supprimer ce nœud ?", t, "Supprimer", on_delete_confirmed, nullptr);
+  snprintf(t, sizeof t, "%s disparaîtra de vos contacts jusqu’à sa prochaine annonce.", c.name);
+  ui::confirm("Supprimer ce nœud ?", t, "Supprimer", on_delete_confirmed, nullptr, true);
 }
 
 struct Action { const char* label; const char* row; const char* icon; lv_event_cb_t cb; };
@@ -177,7 +177,7 @@ static void build_detail(lv_obj_t* root) {
   Contact c;
   if (!find_contact(g_key, c)) {
     ui::header(root, "Nœud");
-    ui::empty_state(body(root), LV_SYMBOL_WARNING, "Ce nœud n'est plus dans vos contacts", "Il a peut-être été supprimé.");
+    ui::empty_state(body(root), LV_SYMBOL_WARNING, "Ce nœud n’est plus dans vos contacts", "Il a peut-être été supprimé.");
     return;
   }
   ui::header(root, c.name, type_label(c.type));
@@ -305,7 +305,7 @@ static void on_advert_flood(lv_event_t*) {
 }
 static void on_share_air(lv_event_t*) {
   if (nodes_mesh::share_zero_hop(g_key)) ui::toast("Contact diffusé aux nœuds à portée", ui::Toast::Ok);
-  else ui::toast("Envoi impossible pour l'instant", ui::Toast::Error);
+  else ui::toast("Envoi impossible pour l’instant", ui::Toast::Error);
 }
 
 static void qr_screen(lv_obj_t* root, bool me) {
@@ -361,7 +361,7 @@ static void qr_screen(lv_obj_t* root, bool me) {
   fp[14] = 0;   // three groups fit the column
   lv_obj_t* f = label(side, fp, ui::font_mono, ui::color::text_faint);
   lv_obj_set_style_margin_top(f, 4, 0);
-  lv_obj_t* hint = label(side, me ? "Scannez avec l'app MeshCore pour m'ajouter." : "Scannez avec l'app MeshCore pour l'ajouter.",
+  lv_obj_t* hint = label(side, me ? "Scannez avec l’app MeshCore pour m’ajouter." : "Scannez avec l’app MeshCore pour l’ajouter.",
                          ui::font_small, ui::color::text_dim);
   lv_obj_set_width(hint, lv_pct(100));
   lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
@@ -371,7 +371,7 @@ static void qr_screen(lv_obj_t* root, bool me) {
   lv_obj_set_flex_grow(spacer, 1);
   lv_obj_set_width(spacer, 1);
   if (me) {
-    label(side, "M'ANNONCER", ui::font_small, ui::color::text_faint);
+    label(side, "M’ANNONCER", ui::font_small, ui::color::text_faint);
     lv_obj_t* row = hstack(side, 6);
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_style_margin_top(row, 4, 0);
@@ -447,7 +447,7 @@ static void build_status(lv_obj_t* root) {
       failure(col, "Pas de réponse", t, "Réessayer", on_status_again, "Se connecter", on_login);
       return;
     case R_BAD:
-      failure(col, "Réponse illisible", "Le format de ce statut n'est pas reconnu.", "Réessayer", on_status_again, nullptr, nullptr);
+      failure(col, "Réponse illisible", "Le format de ce statut n’est pas reconnu.", "Réessayer", on_status_again, nullptr, nullptr);
       return;
     default: break;
   }
@@ -474,7 +474,7 @@ static void build_status(lv_obj_t* root) {
   } else {
     snprintf(v, sizeof v, "%s", a);
   }
-  info_line(card, "Temps d'émission", v, true);
+  info_line(card, "Temps d’émission", v, true);
   if (s.repeater_ext) {
     fmt_duration(s.rx_air_secs, a, sizeof a);
     info_line(card, "Temps de réception", a, true);
@@ -498,7 +498,7 @@ static void build_status(lv_obj_t* root) {
     info_line(card, "Messages du salon", v, true);
   }
   snprintf(v, sizeof v, "%u", (unsigned)s.tx_queue);
-  info_line(card, "File d'émission", v, true);
+  info_line(card, "File d’émission", v, true);
   if (s.repeater_ext) {
     fmt_int(s.recv_errors, a, sizeof a);
     info_line(card, "Erreurs de réception", a, true);
@@ -595,11 +595,11 @@ static void build_trace(lv_obj_t* root) {
                 "Réessayer", on_trace_again, nullptr, nullptr);
         break;
       case nodes_mesh::TRACE_NOTHING:
-        failure(col, "À portée directe", "Aucun répéteur entre vous : il n'y a pas de route à tracer.",
+        failure(col, "À portée directe", "Aucun répéteur entre vous : il n’y a pas de route à tracer.",
                 "Réessayer", on_trace_again, nullptr, nullptr);
         break;
       case nodes_mesh::TRACE_TOO_LONG:
-        failure(col, "Route trop longue", "Ce chemin dépasse ce qu'une trace peut transporter.", "Réessayer",
+        failure(col, "Route trop longue", "Ce chemin dépasse ce qu’une trace peut transporter.", "Réessayer",
                 on_trace_again, nullptr, nullptr);
         break;
       default:
@@ -609,13 +609,13 @@ static void build_trace(lv_obj_t* root) {
     return;
   }
   if (g_treq.st == R_WAIT) {
-    snprintf(t, sizeof t, "Chaque répéteur ajoute le signal qu'il a reçu. Délai maximal : %u s.",
+    snprintf(t, sizeof t, "Chaque répéteur ajoute le signal qu’il a reçu. Délai maximal : %u s.",
              (unsigned)(g_treq.timeout / 1000));
     busy(col, "Trace en route…", t);
     return;
   }
   if (g_treq.st == R_TIMEOUT) {
-    failure(col, "La trace n'est pas revenue",
+    failure(col, "La trace n’est pas revenue",
             "Un répéteur du chemin ne répond plus, ou le chemin a changé. Oubliez-le pour en apprendre un nouveau.",
             "Réessayer", on_trace_again, "Oublier le chemin", on_reset_path);
     return;
@@ -700,7 +700,7 @@ static void build_login(lv_obj_t* root) {
     return;
   }
   label(col, "Mot de passe", ui::font_small, ui::color::text_dim);
-  g_pw_ta = ui::textarea(col, room ? "Mot de passe du salon" : "Vide pour l'accès invité", true);
+  g_pw_ta = ui::textarea(col, room ? "Mot de passe du salon" : "Vide pour l’accès invité", true);
   lv_textarea_set_password_mode(g_pw_ta, true);
   lv_textarea_set_max_length(g_pw_ta, sizeof g_lreq.pw - 1);
   lv_textarea_set_text(g_pw_ta, g_lreq.pw);
@@ -710,7 +710,7 @@ static void build_login(lv_obj_t* root) {
   if (g_lreq.st == R_FAIL) msg = "Mot de passe refusé.";
   // MeshCore repeaters and rooms stay silent on a wrong password, so a timeout usually means that.
   else if (g_lreq.st == R_TIMEOUT) msg = "Pas de réponse : mot de passe refusé, ou nœud hors de portée.";
-  else if (g_lreq.st == R_BAD) msg = "Envoi impossible pour l'instant.";
+  else if (g_lreq.st == R_BAD) msg = "Envoi impossible pour l’instant.";
   if (msg) {
     lv_obj_t* m = label(col, msg, ui::font_small, ui::color::danger);
     lv_obj_set_width(m, lv_pct(100));

@@ -4,7 +4,11 @@ Un firmware [MeshCore](https://github.com/meshcore-dev/MeshCore) en français, p
 maillé belge et relié à [bemeshlink.app](https://bemeshlink.app). Le T-Deck devient un nœud autonome :
 on écrit, on lit la carte et on mesure la couverture directement sur l'appareil, sans téléphone.
 
-![Écran d'accueil](assets/design/home.png) ![Accueil avec messages non lus et wardrive en cours](assets/design/home-alerts.png)
+![Accueil](assets/design/v0.6/home.png) ![Accueil, thème clair](assets/design/v0.6/home-light.png)
+![Messages](assets/design/v0.6/messages.png) ![Carte en direct](assets/design/v0.6/map.png)
+![Wardrive](assets/design/v0.6/wardrive.png) ![Santé du réseau](assets/design/v0.6/network.png)
+
+Captures du simulateur ; les autres écrans sont dans [assets/design/v0.6](assets/design/v0.6).
 
 - **Messages** : canaux et messages privés, réponses, réactions, recherche, relais qui vous ont répété.
 - **Nœuds** : contacts, répéteurs et salons entendus, statut, traçage de route, partage par QR code.

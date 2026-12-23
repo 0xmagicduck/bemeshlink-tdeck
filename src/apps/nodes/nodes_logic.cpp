@@ -9,7 +9,7 @@ namespace nodes {
 void fmt_ago(uint32_t now, uint32_t t, char* out, size_t n) {
   if (!t || now < 1700000000u || t > now + 300) { snprintf(out, n, "%s", ""); return; }
   uint32_t d = now > t ? now - t : 0;
-  if (d < 60) snprintf(out, n, "à l'instant");
+  if (d < 60) snprintf(out, n, "à l’instant");
   else if (d < 3600) snprintf(out, n, "il y a %u min", (unsigned)(d / 60));
   else if (d < 86400) snprintf(out, n, "il y a %u h", (unsigned)(d / 3600));
   else if (d < 2 * 86400) snprintf(out, n, "hier");

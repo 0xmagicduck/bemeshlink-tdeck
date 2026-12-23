@@ -284,7 +284,7 @@ void refresh_live() {
   } else if (!r) {
     set_text(g_card_cap, "DERNIER PING");
     char hint[128];
-    snprintf(hint, sizeof hint, wds::running() ? "Les relais qui vous entendent s'afficheront ici."
+    snprintf(hint, sizeof hint, wds::running() ? "Les relais qui vous entendent s’afficheront ici."
                                                : "Lancez une session et roulez : un ping part tous les %u m.",
              wds::config().dist_m);
     set_text(g_card_body, hint);
@@ -295,7 +295,7 @@ void refresh_live() {
     snprintf(t, sizeof t, live ? "PING EN COURS · %s" : "DERNIER PING · %s", clock);
     set_text(g_card_cap, t);
     heard_line(*r, body, sizeof body);
-    if (!body[0]) snprintf(body, sizeof body, live ? "Personne pour l'instant." : "Aucun relais ne vous a entendu ici.");
+    if (!body[0]) snprintf(body, sizeof body, live ? "Personne pour l’instant." : "Aucun relais ne vous a entendu ici.");
     set_text(g_card_body, body);
     lv_obj_set_style_text_color(g_card_body, r->n ? ui::color::text : ui::color::text_dim, 0);
   }
@@ -692,7 +692,7 @@ void refresh_settings() {
   set_text(value_of(g_set_every), c.every_s ? b : "Jamais");
   if (c.privacy_m) fmt_dist(c.privacy_m, b, sizeof b);
   set_text(value_of(g_set_priv), c.privacy_m ? b : "Désactivée");
-  ui::row_set_detail(g_set_home, c.has_home ? "Domicile enregistré, sur l'appareil uniquement" : "Aucun domicile enregistré");
+  ui::row_set_detail(g_set_home, c.has_home ? "Domicile enregistré, sur l’appareil uniquement" : "Aucun domicile enregistré");
   upload_line(b, sizeof b);
   ui::row_set_detail(g_set_send, b);
 }
@@ -721,7 +721,7 @@ void build_settings(bool from_qr) {
     wds::save_config();
     refresh_settings();
   });
-  lv_obj_t* t1 = ui::toggle(list, "Découverte des relais après chaque ping", c.disc, [](lv_event_t* e) {
+  lv_obj_t* t1 = ui::toggle(list, "Chercher les relais après un ping", c.disc, [](lv_event_t* e) {
     wds::config().disc = lv_obj_has_state((lv_obj_t*)lv_event_get_target(e), LV_STATE_CHECKED);
     wds::save_config();
   }, nullptr);
@@ -742,7 +742,7 @@ void build_settings(bool from_qr) {
   g_set_send = ui::row(list, nullptr, "Envoyer maintenant", "-", nullptr, [](lv_event_t*) {
     wds::Queue q = wds::queue();
     if (!q.items) ui::toast("Rien à envoyer.", ui::Toast::Info);
-    else if (!q.online) ui::toast("Pas de Wi-Fi : les mesures attendent sur l'appareil.", ui::Toast::Warn);
+    else if (!q.online) ui::toast("Pas de Wi-Fi : les mesures attendent sur l’appareil.", ui::Toast::Warn);
     else if (wds::upload_now()) ui::toast("Envoi en cours.", ui::Toast::Info);
     refresh_settings();
   }, nullptr);
@@ -755,12 +755,12 @@ void build_settings(bool from_qr) {
     wds::Config& c = wds::config();
     c.privacy_m = next_of(PRIV, c.privacy_m);
     wds::save_config();
-    if (c.privacy_m && !c.has_home) ui::toast("Définissez d'abord le domicile, sur place.", ui::Toast::Info);
+    if (c.privacy_m && !c.has_home) ui::toast("Définissez d’abord le domicile, sur place.", ui::Toast::Info);
     refresh_settings();
   });
   g_set_home = ui::row(list, nullptr, "Définir le domicile ici", "-", nullptr, [](lv_event_t*) {
     if (wds::set_home_here()) ui::toast("Domicile enregistré ici.", ui::Toast::Ok);
-    else ui::toast("Pas de position GPS pour l'instant.", ui::Toast::Warn);
+    else ui::toast("Pas de position GPS pour l’instant.", ui::Toast::Warn);
     refresh_settings();
   }, nullptr);
   lv_obj_t* note = label(list, ui::font_small, ui::color::text_faint,

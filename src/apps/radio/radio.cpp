@@ -151,7 +151,7 @@ static void lt_start(const mesh_api::Contact& c, const char* password) {
   g_lt_dirty = true;
   if (!nodes_mesh::login(g_lt.key, password, lt_login_done, (void*)(uintptr_t)g_lt.gen)) {
     g_lt.login = false;
-    ui::toast("Connexion impossible pour l'instant, réessayez.", ui::Toast::Warn);
+    ui::toast("Connexion impossible pour l’instant, réessayez.", ui::Toast::Warn);
   }
 }
 
@@ -205,7 +205,7 @@ static void fmt_when(char* b, size_t n, const Entry& e) {
 }
 
 void radioui::fmt_ago(char* b, size_t n, uint32_t s) {
-  if (s < 2) snprintf(b, n, "à l'instant");
+  if (s < 2) snprintf(b, n, "à l’instant");
   else if (s < 60) snprintf(b, n, "il y a %u s", (unsigned)s);
   else if (s < 3600) snprintf(b, n, "il y a %u min", (unsigned)(s / 60));
   else if (s < 86400) snprintf(b, n, "il y a %u h", (unsigned)(s / 3600));
@@ -409,7 +409,7 @@ static void refresh();
 
 // ---------------- hub ----------------
 static const struct Tool { Page page; const char* icon; const char* name; } kTools[] = {
-    {P_SCAN, ui::icon::TOWER, "Qui m'entend"},  {P_PACKETS, LV_SYMBOL_LIST, "Paquets"},
+    {P_SCAN, ui::icon::TOWER, "Qui m’entend"},  {P_PACKETS, LV_SYMBOL_LIST, "Paquets"},
     {P_SIGNAL, LV_SYMBOL_AUDIO, "Signal"},      {P_NEIGH, ui::icon::USERS, "Voisins"},
     {P_DAY, ui::icon::CHART, "Canal 24 h"},     {P_PICK, LV_SYMBOL_REFRESH, "Test de lien"},
     {P_REPORT, ui::icon::FLAG, "Rapport"},      {P_GPS, LV_SYMBOL_GPS, "GPS"},
@@ -498,7 +498,7 @@ static void refresh_hub() {
   gps::Fix fx = gps::fix();
   v[0] = 0;
   if (!gps::present()) snprintf(b, sizeof b, "Aucun module détecté");
-  else if (!gps::enabled()) snprintf(b, sizeof b, "Éteint, ouvrir pour l'allumer");
+  else if (!gps::enabled()) snprintf(b, sizeof b, "Éteint, ouvrir pour l’allumer");
   else if (!fx.valid) {
     int s = radio::gps_sats_in_view();
     if (s >= 0) snprintf(b, sizeof b, "Recherche : %d satellite%s en vue", s, s > 1 ? "s" : "");
@@ -608,9 +608,9 @@ static void fill_list() {
                       "Rien de ce type parmi les derniers paquets. Changez de filtre pour tout voir.");
     } else {
       char hint[120], f[16];
-      snprintf(hint, sizeof hint, "La radio écoute sur %s MHz. Les trames s'afficheront ici dès leur arrivée.",
+      snprintf(hint, sizeof hint, "La radio écoute sur %s MHz. Les trames s’afficheront ici dès leur arrivée.",
                dec(f, sizeof f, mesh_api::radio().freq_mhz, 3));
-      ui::empty_state(w.list, LV_SYMBOL_AUDIO, g_paused ? "En pause" : "Aucun paquet pour l'instant", hint);
+      ui::empty_state(w.list, LV_SYMBOL_AUDIO, g_paused ? "En pause" : "Aucun paquet pour l’instant", hint);
     }
   }
   g_log_dirty = false;
@@ -711,7 +711,7 @@ static void build_detail() {
     if (f.transport) snprintf(b + strlen(b), sizeof b - strlen(b), " · zone %04X", f.codes[0]);
     kv(card, "Route", b);
     if (f.hops) snprintf(b, sizeof b, "%u", f.hops);
-    else snprintf(b, sizeof b, radio::is_flood(f.route) ? "Aucun, entendu de l'émetteur" : "Aucun");
+    else snprintf(b, sizeof b, radio::is_flood(f.route) ? "Aucun, entendu de l’émetteur" : "Aucun");
     kv(card, "Sauts", b);
     snprintf(b, sizeof b, "%u octets · charge utile %d", e.len, f.payload_len);
     kv(card, "Taille", b);
@@ -899,7 +899,7 @@ static void pick_cb(lv_event_t* e) {
   uint8_t key[4];
   memcpy(key, &prefix, 4);
   mesh_api::Contact c;   // the contact table may have been reordered since the list was built
-  if (!mesh_api::contact_find(key, 4, c)) { ui::toast("Ce répéteur n'est plus dans vos contacts.", ui::Toast::Warn); return; }
+  if (!mesh_api::contact_find(key, 4, c)) { ui::toast("Ce répéteur n’est plus dans vos contacts.", ui::Toast::Warn); return; }
   lt_start(c, "");
   go(P_LINK);
 }
@@ -935,7 +935,7 @@ static void build_pick() {
 static void lt_again(const char* password) {
   mesh_api::Contact c;
   if (mesh_api::contact_find(g_lt.key, 32, c)) lt_start(c, password);
-  else ui::toast("Ce répéteur n'est plus dans vos contacts.", ui::Toast::Warn);
+  else ui::toast("Ce répéteur n’est plus dans vos contacts.", ui::Toast::Warn);
   go(P_LINK);
 }
 
@@ -962,7 +962,7 @@ static void build_link() {
   if (g_lt.locked) {
     lv_obj_t* p = ui::page(g_root);
     text(p, "Connexion requise", ui::font_body_strong, ui::color::text);
-    lv_obj_t* why = text(p, "Le répéteur ne répond pas. Saisissez son mot de passe (vide s'il n'en a pas) ou rapprochez-vous.",
+    lv_obj_t* why = text(p, "Le répéteur ne répond pas. Saisissez son mot de passe (vide s’il n’en a pas) ou rapprochez-vous.",
                          ui::font_small, ui::color::text_dim);
     lv_obj_set_width(why, lv_pct(100));
     lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
@@ -1055,7 +1055,7 @@ static void refresh_link() {
     snprintf(b, sizeof b, "Arrêté après %d requêtes sans réponse.", g_lt.sent);
   else if (g_lt.path_len < 0) snprintf(b, sizeof b, "Chemin inconnu : chaque requête est diffusée partout, %d seulement.", g_lt.total);
   else if (g_lt.path_len > 0) snprintf(b, sizeof b, "Via %d relais : les SNR sont ceux du dernier saut.", g_lt.path_len);
-  else snprintf(b, sizeof b, "%d requêtes d'état, espacées de 2,5 s.", g_lt.total);
+  else snprintf(b, sizeof b, "%d requêtes d’état, espacées de 2,5 s.", g_lt.total);
   lv_label_set_text(w.lt_foot, b);
   bool busy = g_lt.running || g_lt.login;
   lv_label_set_text(w.lt_state, g_lt.login ? "connexion…" : g_lt.running ? "réponses · en cours" : "réponses · terminé");
@@ -1075,7 +1075,7 @@ static void gps_on_cb(lv_event_t*) {
 
 static void use_fix_cb(lv_event_t*) {
   gps::Fix fx = gps::fix();
-  if (!fx.valid) { ui::toast("Pas de position GPS pour l'instant.", ui::Toast::Warn); return; }
+  if (!fx.valid) { ui::toast("Pas de position GPS pour l’instant.", ui::Toast::Warn); return; }
   mesh_api::set_position(fx.lat, fx.lon);
   ui::toast("Position enregistrée. Elle partira avec votre prochaine annonce.", ui::Toast::Ok);
   refresh();
@@ -1157,7 +1157,7 @@ static void build_gps() {
 // The button says what it would do: announce the fix, or that it already is the advertised one.
 static void gps_button(bool valid, bool same) {
   bool primary = valid && !same;
-  lv_label_set_text(w.g_hint, !valid ? "En attente d'une position" : same ? "Position déjà annoncée" : "Annoncer cette position");
+  lv_label_set_text(w.g_hint, !valid ? "En attente d’une position" : same ? "Position déjà annoncée" : "Annoncer cette position");
   lv_obj_set_style_bg_color(w.g_btn, primary ? ui::color::accent : ui::color::surface2, 0);
   // on the button, not its label: the focused style then wins and stays readable on the accent
   lv_obj_set_style_text_color(w.g_btn, primary ? ui::color::on_accent : ui::color::text_dim, 0);
@@ -1219,7 +1219,7 @@ static void refresh_gps() {
     gps_needle(fx.course_deg);
   } else {
     lv_label_set_text(w.g_course, "-");
-    lv_label_set_text(w.g_course_dir, "à l'arrêt");
+    lv_label_set_text(w.g_course_dir, "à l’arrêt");
     lv_obj_add_flag(w.g_needle, LV_OBJ_FLAG_HIDDEN);
   }
   mesh_api::SelfInfo me = mesh_api::self();
@@ -1277,7 +1277,7 @@ static void create(lv_obj_t* root) {
     g_page = g_entry = P_HUB;
     ui::header(root, "Radio");
     ui::empty_state(ui::column(root), LV_SYMBOL_WARNING, "Mémoire insuffisante",
-                    "Les outils radio n'ont pas pu démarrer. Redémarrez l'appareil.");
+                    "Les outils radio n’ont pas pu démarrer. Redémarrez l’appareil.");
     return;
   }
   const char* arg = ui::open_arg();

@@ -954,7 +954,7 @@ void build_chat(lv_obj_t* root) {
   g_count = small(g_bar, "", ui::color::text_faint);
   lv_obj_set_style_pad_bottom(g_count, 7, 0);
   g_plus = icon_button(g_bar, LV_SYMBOL_PLUS, open_insert, nullptr);
-  g_send = icon_button(g_bar, LV_SYMBOL_UP, send_cb, nullptr);
+  g_send = icon_button(g_bar, ui::icon::SEND, send_cb, nullptr);
   lv_obj_set_style_radius(g_send, LV_RADIUS_CIRCLE, 0);
   // the textarea goes first so the plus and send buttons sit on its right
   lv_obj_move_to_index(g_count, 1);

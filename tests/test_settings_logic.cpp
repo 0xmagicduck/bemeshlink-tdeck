@@ -90,7 +90,7 @@ int main() {
   assert(!strcmp(hdop_quality(3.f), "moyenne") && !strcmp(hdop_quality(9.f), "faible"));
   assert(!strcmp(file_label("/identity/_main.id"), "Identité du nœud"));
   assert(!strcmp(file_label("/bl/"), "Annonces reçues"));
-  assert(!strcmp(file_label("/contacts3"), "Contacts") && !strcmp(file_label("/msgs/dm"), "/msgs/dm"));
+  assert(!strcmp(file_label("/contacts3"), "Contacts") && !strcmp(file_label("/msgs/dm"), "Messages privés") && !strcmp(file_label("/autre"), "/autre"));
 
   uint8_t key[32];
   for (int i = 0; i < 32; i++) key[i] = (uint8_t)(0xA0 + i);

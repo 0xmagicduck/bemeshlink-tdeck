@@ -5,7 +5,7 @@ spacing themselves: they call `ui::` widgets and tokens, so one change in `ui/th
 whole firmware. Open the hidden **Galerie** app (`open gallery` on the console, `open:gallery` in the
 simulator) to see every primitive on real-looking data.
 
-![home](../assets/design/home.png) ![home with unread mail and a wardrive running](../assets/design/home-alerts.png)
+![home](../assets/design/v0.6/home.png) ![home, light theme](../assets/design/v0.6/home-light.png)
 ![list](../assets/design/list.png) ![detail](../assets/design/detail.png)
 
 More simulator shots in `assets/design/`: splash, rows, controls, composer, error state, menu, emoji
@@ -163,7 +163,7 @@ Accueil, the **network score** the Réseau app cached (area or Belgium, level, 2
 pulse comes back when there is none or it is over 12 hours old). A tap on the hero opens the quick
 actions.
 
-Below, a 4-column keypad: icon in the accent colour over the name, shortcut letter top left, count badge
+Below, a 5-column keypad: icon in the accent colour over the name, shortcut letter top left, count badge
 top right, a small "recording" dot while the app reports a live activity (`ui::set_activity`). The user
 chooses which apps appear and in what order; Réglages cannot be hidden. Focus returns to the key of the
 app just left.

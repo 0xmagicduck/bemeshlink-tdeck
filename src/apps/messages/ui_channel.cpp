@@ -80,7 +80,7 @@ static void leave_cb(lv_event_t*) {
     g_conv = nullptr;
     g_from_arg = false;
     show(View::List);
-  }, nullptr);
+  }, nullptr, true);
 }
 
 static void clear_cb(lv_event_t*) {
@@ -90,7 +90,7 @@ static void clear_cb(lv_event_t*) {
     g_conv->preview[0] = 0;
     msgstore::dirty();
     show(View::Chat);
-  }, nullptr);
+  }, nullptr, true);
 }
 
 static void reset_path_cb(lv_event_t*) {

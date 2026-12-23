@@ -157,9 +157,9 @@ void fill_scan() {
     focusable(ui::row(w.list, ui::icon::TOWER, name, det, val, hit_cb, (void*)(intptr_t)i));
   }
   if (!s.n && !g_scanning) {
-    lv_obj_t* es = ui::empty_state(w.list, ui::icon::TOWER, g_scanned ? "Aucun répéteur n'a répondu" : "Qui vous entend ?",
-                                   g_scanned ? "Montez, sortez ou approchez d'une fenêtre, puis recommencez."
-                                             : "Une requête à un saut : chaque répéteur proche répond avec ce qu'il a mesuré.");
+    lv_obj_t* es = ui::empty_state(w.list, ui::icon::TOWER, g_scanned ? "Aucun répéteur n’a répondu" : "Qui vous entend ?",
+                                   g_scanned ? "Montez, sortez ou approchez d’une fenêtre, puis recommencez."
+                                             : "Une requête à un saut : chaque répéteur proche répond avec ce qu’il a mesuré.");
     focusable(ui::button(es, "Scanner", true, scan_btn_cb, nullptr));
   }
   if (had && lv_obj_get_child_count(w.list) && s.n) lv_group_focus_obj(lv_obj_get_child(w.list, 0));
@@ -227,8 +227,8 @@ void build_neigh(lv_obj_t* root) {
     focusable(w.rows[k]);
   }
   if (!w.nrows)
-    ui::empty_state(w.list, LV_SYMBOL_AUDIO, "Aucun voisin pour l'instant",
-                    "Les relais dont les trames arrivent ici s'affichent, sans rien émettre.");
+    ui::empty_state(w.list, LV_SYMBOL_AUDIO, "Aucun voisin pour l’instant",
+                    "Les relais dont les trames arrivent ici s’affichent, sans rien émettre.");
 }
 
 lv_obj_t* make_chart(lv_obj_t* parent, int height, int points, int lo, int hi) {
@@ -273,7 +273,7 @@ void build_neigh_one(lv_obj_t* root) {
            dec(d, sizeof d, x.rssi, 0));
   text(col, b, ui::font_small, ui::color::text);
   if (x.id_len == 1)
-    text(col, "Empreinte d'un seul octet : plusieurs relais peuvent la partager.", ui::font_small, ui::color::text_faint);
+    text(col, "Empreinte d’un seul octet : plusieurs relais peuvent la partager.", ui::font_small, ui::color::text_faint);
   lv_obj_t* bar = ui::action_bar(root);
   ui::button(bar, "Fiche du nœud", true, one_btn_cb, nullptr);
 }
@@ -310,7 +310,7 @@ void refresh_day() {
   int places = g_metric == 1 || g_metric == 2 ? 0 : 1;   // whole dBm
   if (n) snprintf(b, sizeof b, "min %s · moy. %s · max %s %s", dec(a, sizeof a, mn, places), dec(c, sizeof c, sum / n, places),
                   dec(d, sizeof d, mx, places), unit[g_metric]);
-  else snprintf(b, sizeof b, g_metric == 1 ? "La radio n'a pas encore mesuré son bruit." : "Rien reçu sur la période.");
+  else snprintf(b, sizeof b, g_metric == 1 ? "La radio n’a pas encore mesuré son bruit." : "Rien reçu sur la période.");
   if (g_metric == 0 && st.load_peak > 0) {
     size_t len = strlen(b);
     uint32_t e = radio::epoch_now();
@@ -330,7 +330,7 @@ void build_day(lv_obj_t* root) {
   char b[32];
   int slots = g_d->day.stats(radio::clock_ms()).slots;
   if (slots >= radio::Day::SLOTS) snprintf(b, sizeof b, "24 h");
-  else snprintf(b, sizeof b, "%d h %02d d'écoute", slots / 4, slots % 4 * 15);
+  else snprintf(b, sizeof b, "%d h %02d d’écoute", slots / 4, slots % 4 * 15);
   ui::header(root, "Canal", b);
   lv_obj_t* col = scroll_col(root, 8, 6);
   static const char* const names[] = {"Charge", "Bruit", "RSSI", "SNR"};
@@ -372,7 +372,7 @@ radio::ReportInfo info() {
 }
 
 void save_cb(lv_event_t*) {
-  if (!storage::mounted() && !storage::begin()) { ui::toast("Aucune carte SD dans l'appareil.", ui::Toast::Warn); return; }
+  if (!storage::mounted() && !storage::begin()) { ui::toast("Aucune carte SD dans l’appareil.", ui::Toast::Warn); return; }
   char when[24], path[64];
   if (!stamp(when, sizeof when, "%Y%m%d-%H%M%S")) snprintf(when, sizeof when, "t%u", (unsigned)(radio::clock_ms() / 1000));
   snprintf(path, sizeof path, "/reports/releve-%s.json", when);
@@ -455,7 +455,7 @@ void build_report(lv_obj_t* root) {
   }
 
   ui::section(col, "Répéteurs qui vous entendent");
-  if (!g_d->scan.n) text(col, g_scanned ? "Aucune réponse au dernier scan." : "Lancez d'abord « Qui m'entend ».",
+  if (!g_d->scan.n) text(col, g_scanned ? "Aucune réponse au dernier scan." : "Lancez d’abord « Qui m’entend ».",
                          ui::font_small, ui::color::text_dim);
   for (int i = 0; i < g_d->scan.n && i < 5; i++) {
     const radio::ScanHit& h = g_d->scan.hit[i];
@@ -465,7 +465,7 @@ void build_report(lv_obj_t* root) {
   }
   ui::section(col, "Voisins les plus entendus");
   int idx[5], n = g_d->nb.ranked(idx, 5);
-  if (!n) text(col, "Aucun pour l'instant.", ui::font_small, ui::color::text_dim);
+  if (!n) text(col, "Aucun pour l’instant.", ui::font_small, ui::color::text_dim);
   for (int i = 0; i < n; i++) {
     const radio::Neighbour& x = g_d->nb.e[idx[i]];
     station_name(x.id, x.id_len, x.id_len < 4, name, sizeof name);
@@ -573,7 +573,7 @@ bool capturing() { return g_capture; }
 void set_capture(bool on) {
   if (!g_d) return;
   if (!on) { flush(); g_capture = false; return; }
-  if (!storage::mounted() && !storage::begin()) { ui::toast("Aucune carte SD dans l'appareil.", ui::Toast::Warn); return; }
+  if (!storage::mounted() && !storage::begin()) { ui::toast("Aucune carte SD dans l’appareil.", ui::Toast::Warn); return; }
   g_cap_frames = g_cap_lost = 0;
   g_cap_len = 0;
   g_capture = true;
@@ -626,7 +626,7 @@ void build(Page p, lv_obj_t* root) {
   if (!g_d) return;
   switch (p) {
     case P_SCAN: {
-      lv_obj_t* h = ui::header(root, "Qui m'entend");
+      lv_obj_t* h = ui::header(root, "Qui m’entend");
       w.chip_l = lv_obj_get_child(chip(h, "Scanner", chip_cb), 0);
       w.status = text(root, "", ui::font_small, ui::color::text_faint);
       lv_obj_set_style_pad_hor(w.status, ui::PAD, 0);

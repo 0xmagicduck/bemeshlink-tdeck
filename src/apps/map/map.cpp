@@ -465,6 +465,8 @@ void draw_cb(lv_event_t* e) {
   }
 
   g_nlabels = 0;
+  // no name over the legend and the scale bar, bottom left
+  g_labels[g_nlabels++] = {{ox, oy + MH - (g_legend && !lv_obj_has_flag(g_legend, LV_OBJ_FLAG_HIDDEN) ? 64 : 34), ox + 180, oy + MH}};
   const bool names = g_z >= 15;
   const double mpp = meters_per_pixel(center_lat(), g_z);
 
@@ -842,7 +844,7 @@ void fmt_ago(char* out, size_t n, uint32_t then) {
   uint32_t now = mesh_api::now();
   if (!then || then > now + 60) { out[0] = 0; return; }
   uint32_t s = now > then ? now - then : 0;
-  if (s < 120) snprintf(out, n, "à l'instant");
+  if (s < 120) snprintf(out, n, "à l’instant");
   else if (s < 3600) snprintf(out, n, "il y a %u min", (unsigned)(s / 60));
   else if (s < 86400 * 2) snprintf(out, n, "il y a %u h", (unsigned)(s / 3600));
   else snprintf(out, n, "il y a %u j", (unsigned)(s / 86400));

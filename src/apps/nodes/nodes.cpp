@@ -550,6 +550,7 @@ static void build_list(lv_obj_t* root) {
   lv_obj_t* h = ui::header(root, "Nœuds");
   lv_obj_t* cnt = label(h, count, ui::font_small, ui::color::text_faint);
   lv_obj_move_to_index(cnt, 2);
+  lv_obj_set_style_pad_left(cnt, 4, 0);
   lv_obj_set_flex_grow(lv_obj_get_child(h, 1), 0);
   lv_obj_set_flex_grow(cnt, 1);
   g_focus_target = nullptr;
@@ -593,11 +594,11 @@ static void build_list(lv_obj_t* root) {
     if (*g_query) {
       char t[64];
       snprintf(t, sizeof t, "Aucun nœud ne correspond à « %s »", g_query);
-      lv_obj_t* box = ui::empty_state(g_list, LV_SYMBOL_LIST, t, "Cherchez un nom ou le début d'une clé.");
+      lv_obj_t* box = ui::empty_state(g_list, LV_SYMBOL_LIST, t, "Cherchez un nom ou le début d’une clé.");
       lv_obj_set_style_pad_top(box, 18, 0);
     } else if (g_filter == F_ALL) {
-      lv_obj_t* box = ui::empty_state(g_list, LV_SYMBOL_WIFI, "Aucun nœud pour l'instant",
-                                      "Ils apparaissent dès qu'une annonce est captée. Faites-vous connaître :");
+      lv_obj_t* box = ui::empty_state(g_list, LV_SYMBOL_WIFI, "Aucun nœud pour l’instant",
+                                      "Ils apparaissent dès qu’une annonce est captée. Faites-vous connaître :");
       lv_obj_set_style_pad_top(box, 6, 0);
       lv_obj_t* b = ui::button(box, "Annoncer ma présence", true, on_advert, nullptr);
       lv_obj_set_style_margin_top(b, 6, 0);

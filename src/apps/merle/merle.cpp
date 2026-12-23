@@ -219,7 +219,7 @@ static void build_turn(const Turn& t, bool last) {
 static void build_suggestions(lv_obj_t* root) {
   lv_obj_t* col = ui::column(root);
   static const char* const ABOUT_RELAY[] = {"Comment va ce répéteur ?", "Qui dépend de ce répéteur ?"};
-  static const char* const GENERAL[] = {"Le réseau fonctionne-t-il bien ?", "Quelles pannes importantes en ce moment ?",
+  static const char* const GENERAL[] = {"Le réseau fonctionne-t-il bien ?", "Y a-t-il des pannes importantes ?",
                                         "Comment va le réseau dans ma province ?", "Quels réglages radio pour rejoindre ?",
                                         "Personne n’entend mon node : que vérifier ?"};
   if (!g_relay.empty()) {

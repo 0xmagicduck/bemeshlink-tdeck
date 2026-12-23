@@ -161,7 +161,7 @@ void build_home() {
                              go(P_HOME);
                            }, nullptr);
   ui::section(col, "Applications");
-  hint(col, "Entrée : déplacer ou masquer.");
+  lv_obj_set_style_pad_hor(hint(col, "Entrée : déplacer ou masquer."), 8, 0);   // on the 12 px text line
   for (int i = 0; i < g_n; i++) {
     App* a = g_apps[g_order[i].index];
     lv_obj_t* r = ui::row(col, a->icon, a->name, nullptr, g_order[i].hidden ? "Masquée" : nullptr, app_row_cb,

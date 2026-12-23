@@ -193,7 +193,7 @@ const char* file_label(const char* path) {
   static const struct { const char* prefix; const char* label; } known[] = {
     {"/contacts", "Contacts"}, {"/channels", "Canaux"}, {"/prefs.json", "Préférences du nœud"},
     {"/new_prefs", "Préférences du nœud"}, {"/identity/", "Identité du nœud"}, {"/adv_blobs", "Annonces reçues"},
-    {"/bl/", "Annonces reçues"},
+    {"/bl/", "Annonces reçues"}, {"/msgs/ch", "Messages de canal"}, {"/msgs/dm", "Messages privés"},
   };
   for (auto& k : known)
     if (!strncmp(path, k.prefix, strlen(k.prefix))) return k.label;

@@ -185,7 +185,7 @@ static void key_press_cb(lv_event_t* e) {
 static lv_obj_t* make_key(lv_obj_t* parent, App* a) {
   lv_obj_t* k = lv_obj_create(parent);
   lv_obj_remove_style_all(k);
-  lv_obj_set_size(k, 74, 54);
+  lv_obj_set_size(k, 60, 54);   // five a row: nine apps fit without scrolling
   lv_obj_set_style_radius(k, 8, 0);
   lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(k, color::surface, 0);
@@ -201,7 +201,7 @@ static lv_obj_t* make_key(lv_obj_t* parent, App* a) {
   lv_obj_t* nm = lv_label_create(k);   // inherits the key's text colour
   lv_label_set_text(nm, a->name);
   lv_obj_set_style_text_font(nm, font_small, 0);
-  lv_obj_set_width(nm, 74 - 4);
+  lv_obj_set_width(nm, 60);
   lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
   one_line(nm);
   lv_obj_align(nm, LV_ALIGN_BOTTOM_MID, 0, -6);
@@ -213,7 +213,7 @@ static lv_obj_t* make_key(lv_obj_t* parent, App* a) {
   paint_label(key.letter, 166);
   lv_obj_align(key.letter, LV_ALIGN_TOP_LEFT, 6, 3);
   key.badge = count_badge(k, badge(a->id));
-  lv_obj_align(key.badge, LV_ALIGN_TOP_RIGHT, -4, 4);
+  lv_obj_align(key.badge, LV_ALIGN_TOP_RIGHT, -1, 2);
   // A running activity (wardrive, tracking...) lights a small dot, like a recording lamp.
   key.live = lv_obj_create(k);
   lv_obj_remove_style_all(key.live);
@@ -422,10 +422,10 @@ void home_build(lv_obj_t* root) {
   lv_obj_set_width(keys, lv_pct(100));
   lv_obj_set_flex_grow(keys, 1);
   lv_obj_set_flex_flow(keys, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_style_pad_hor(keys, 5, 0);
+  lv_obj_set_style_pad_hor(keys, 4, 0);
   lv_obj_set_style_pad_top(keys, SP1, 0);
   lv_obj_set_style_pad_bottom(keys, 5, 0);
-  lv_obj_set_style_pad_gap(keys, 4, 0);
+  lv_obj_set_style_pad_gap(keys, 3, 0);
   lv_obj_set_scroll_dir(keys, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(keys, LV_SCROLLBAR_MODE_OFF);
   const char* ids[HOME_MAX];

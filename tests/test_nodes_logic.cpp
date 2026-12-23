@@ -22,7 +22,7 @@ static Contact mk(const char* name, uint8_t type, uint32_t heard, double lat = 0
 static void test_format() {
   char b[48];
   uint32_t now = 1797600000;
-  fmt_ago(now, now - 10, b, sizeof b); assert(!strcmp(b, "à l'instant"));
+  fmt_ago(now, now - 10, b, sizeof b); assert(!strcmp(b, "à l’instant"));
   fmt_ago(now, now - 300, b, sizeof b); assert(!strcmp(b, "il y a 5 min"));
   fmt_ago(now, now - 3 * 3600, b, sizeof b); assert(!strcmp(b, "il y a 3 h"));
   fmt_ago(now, now - 30 * 3600, b, sizeof b); assert(!strcmp(b, "hier"));

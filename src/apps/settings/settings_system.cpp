@@ -359,7 +359,7 @@ void build_battery() {
   battery_tick();
   ui::section(col, "Économie d’énergie");
   char d[96];
-  snprintf(d, sizeof d, "Sous %u %% sur batterie : écran plus sombre, veille en 30 s, clavier éteint", power::eco_threshold());
+  snprintf(d, sizeof d, "Sous %u %% : moins de lumière, veille en 30 s", power::eco_threshold());
   switch_row(col, "Économie automatique", d, power::eco_auto(), [](lv_event_t* e) { power::set_eco_auto(switch_on(e)); });
   switch_row(col, "Économie maintenant", "Les mêmes réglages, quel que soit le niveau", power::eco_forced(),
              [](lv_event_t* e) { power::set_eco_forced(switch_on(e)); });
