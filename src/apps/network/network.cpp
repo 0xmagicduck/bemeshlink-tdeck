@@ -198,7 +198,9 @@ static void on_near(const net::Response& r, void*) {
   if (next >= 0) next = -2;
   if (next == -1) {
     M->near = *g_near_scratch;
-    if (g_dir && g_dir_scratch && g_dir_scratch->n) {
+    // repeaters rarely change: not 50 KB of flash (and a stalled UI) on every refresh
+    if (g_dir && g_dir_scratch && g_dir_scratch->n &&
+        memcmp(g_dir, g_dir_scratch, offsetof(Directory, e) + g_dir_scratch->n * sizeof(DirEntry))) {
       *g_dir = *g_dir_scratch;
       save_blob(DIR_FILE, g_dir, offsetof(Directory, e) + g_dir->n * sizeof(DirEntry));
     }

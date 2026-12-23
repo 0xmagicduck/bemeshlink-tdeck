@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include "net.h"
+#include "http_body.h"
 #include "settings.h"
 #include "sys.h"
 #include "root_cas.h"
@@ -37,18 +38,29 @@ static QueueHandle_t q_in, q_out;
 static int g_inflight;   // main loop only: counted in request(), released when the callback ran
 bool busy() { return g_inflight > 0; }
 
-// HTTPClient::getString() hands back bodies past 64 KB zero-filled after the first 65 536 bytes
-// (score history, map bundles). writeToStream() into this sink keeps every byte, chunked or not.
-struct BodySink : Stream {
-  std::string& out;
-  explicit BodySink(std::string& o) : out(o) {}
-  size_t write(uint8_t c) override { out.push_back((char)c); return 1; }
-  size_t write(const uint8_t* b, size_t n) override { out.append((const char*)b, n); return n; }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  void flush() override {}
+// The body is read by http_body::read() instead of HTTPClient: getString() hands back bodies past 64 KB
+// zero-filled after the first 65 536 bytes, writeToStream() waits forever on a silent connection.
+static const uint32_t IDLE_MS = 20000, TOTAL_MS = 120000;
+static const size_t MAX_BODY = 4 * 1024 * 1024;
+
+struct Conn {
+  WiFiClient* c;
+  int read(uint8_t* b, size_t n) {
+    int avail = c->available();
+    if (avail <= 0) return c->connected() ? 0 : -1;
+    int got = c->read(b, avail < (int)n ? avail : (int)n);
+    return got > 0 ? got : 0;
+  }
+  uint32_t now() { return millis(); }
+  void idle() { vTaskDelay(pdMS_TO_TICKS(5)); }
 };
+
+static int read_body(HTTPClient& http, int code, std::string& out, long length, bool chunked) {
+  if (code == 204 || code == 304 || (length == 0 && !chunked)) return http_body::OK;
+  Conn conn{http.getStreamPtr()};
+  if (!conn.c) return http_body::LOST;
+  return http_body::read(conn, out, length, chunked, IDLE_MS, TOTAL_MS, MAX_BODY);
+}
 
 // HTTP/1.0, so the answer is never chunked and ends with the connection: the bytes are passed on as they are.
 static void run_stream(Job* j, WiFiClientSecure& tls, WiFiClient& plain) {
@@ -63,8 +75,8 @@ static void run_stream(Job* j, WiFiClientSecure& tls, WiFiClient& plain) {
   http.addHeader("Accept-Encoding", "identity");
   int code = http.sendRequest("POST", (uint8_t*)j->body.data(), j->body.size());
   j->resp.status = code;
-  if (code == 200) {
-    WiFiClient* s = http.getStreamPtr();
+  WiFiClient* s = code == 200 ? http.getStreamPtr() : nullptr;   // null: closed with no body
+  if (s) {
     uint32_t start = millis(), last = start;
     uint8_t buf[512];
     while (!g_scancel) {
@@ -85,8 +97,10 @@ static void run_stream(Job* j, WiFiClientSecure& tls, WiFiClient& plain) {
       // the server gives an answer 120 s; its silences (tool calls) can be long
       if (millis() - start > 130000 || millis() - last > 60000) { j->resp.status = HTTPC_ERROR_READ_TIMEOUT; break; }
     }
-  } else if (code > 0) {
-    if (http.getSize() > 0 && http.getSize() < 4096) j->resp.body = http.getString().c_str();   // {"code":...}
+  } else if (code == 200) {
+    j->resp.status = HTTPC_ERROR_CONNECTION_LOST;
+  } else if (code > 0 && http.getSize() > 0 && http.getSize() < 4096) {
+    read_body(http, code, j->resp.body, http.getSize(), false);   // {"code":...}
   }
   if (g_scancel) j->resp.status = 0;
   http.end();
@@ -105,6 +119,8 @@ static void worker(void*) {
   http.setReuse(true);
   http.setTimeout(15000);
   http.setUserAgent(std::string("BeMeshLink-TDeck/" BML_VERSION).c_str());
+  static const char* HEADERS[] = {"Transfer-Encoding"};
+  http.collectHeaders(HEADERS, 1);
   for (;;) {
     Job* j;
     if (xQueueReceive(q_in, &j, pdMS_TO_TICKS(20000)) != pdTRUE) {
@@ -142,10 +158,9 @@ static void worker(void*) {
         int code = http.sendRequest(j->method.c_str(), (uint8_t*)j->body.data(), j->body.size());
         j->resp.status = code;
         if (code > 0) {
-          if (http.getSize() > 0) j->resp.body.reserve(http.getSize());
-          BodySink sink(j->resp.body);
-          int got = http.writeToStream(&sink);
-          if (got < 0) {   // connection lost mid-body: report it, never a partial body
+          bool chunked = http.header("Transfer-Encoding").equalsIgnoreCase("chunked");
+          int got = read_body(http, code, j->resp.body, http.getSize(), chunked);
+          if (got < 0) {   // lost or silent mid-body: report it, never a partial body
             j->resp.status = got;
             j->resp.body = HTTPClient::errorToString(got).c_str();
           }

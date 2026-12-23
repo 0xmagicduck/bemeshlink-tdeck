@@ -20,7 +20,9 @@ namespace netapp {
 // One answer per screen: LOADING, then OK or the HTTP status of the failure. gen drops late answers of
 // a repeater or area the user has already left.
 constexpr int LOADING = 0, OK = 200;
-static int g_card_st, g_prov_st, g_prefix_st, g_bemesh_st;
+static constexpr int UNASKED = -100;   // no area or no position yet: ask when it comes
+static int g_card_st, g_prov_st, g_prefix_st = UNASKED, g_bemesh_st;
+static bool g_necks_blind;             // the bottlenecks came before the directory: they were all dropped
 static uint32_t g_card_gen;
 static Card* g_card;
 static Province* g_prov;
@@ -414,6 +416,7 @@ static void build_watch(lv_obj_t* col) {
 
 // ---------------------------------------------------------------- province
 static void on_necks(const net::Response& r, void*) {
+  g_necks_blind = !directory().n;
   if (r.status == 200) parse_bottlenecks(r.body.data(), r.body.size(), directory(), *g_prov);
   g_prov_st = OK;   // the outages are there; bottlenecks are extra
   refresh(V_PROV);
@@ -463,9 +466,16 @@ static void incident_cb(lv_event_t* e) {
 }
 
 static void build_prov(lv_obj_t* col) {
-  if (!network_data::home_area()[0]) {
+  const char* area = network_data::home_area();
+  if (!area[0]) {
     ui::empty_state(col, LV_SYMBOL_GPS, "Province inconnue", "Activez le GPS ou indiquez votre position : la province vient des répéteurs proches.");
     return;
+  }
+  // the area became known (or changed) while this screen was up
+  if (g_prov && strcmp(g_prov->area, area)) fetch_prov();
+  if (g_prov && g_prov_st == OK && g_necks_blind && directory().n) {
+    g_necks_blind = false;
+    get("bottlenecks", on_necks, 0);
   }
   if (!g_prov || waiting(col, g_prov_st, prov_retry)) return;
   const Province& p = *g_prov;
@@ -516,6 +526,7 @@ static void on_prefix(const net::Response& r, void*) {
 static void fetch_prefix() {
   if (!g_prefix) g_prefix = (Prefixes*)calloc(1, sizeof(Prefixes));
   float lat, lon;
+  g_prefix_st = UNASKED;
   if (!g_prefix || !position(lat, lon)) return;
   if (net::state() != net::State::Online) { g_prefix_st = -1; return; }
   g_prefix_st = LOADING;
@@ -539,6 +550,7 @@ static void build_prefix(lv_obj_t* col) {
     ui::empty_state(col, LV_SYMBOL_GPS, "Hors de la zone", "La suggestion couvre le réseau belge.");
     return;
   }
+  if (g_prefix_st == UNASKED) fetch_prefix();   // the position came after the screen opened
   if (!g_prefix || waiting(col, g_prefix_st, prefix_retry)) return;
   lv_obj_t* head = reading_card(col);
   wrap(head, "Les premiers octets de la clé d’un répéteur le désignent dans les chemins. Choisissez-en un que personne n’utilise près d’ici.",

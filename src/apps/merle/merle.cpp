@@ -23,6 +23,8 @@ static lv_obj_t* g_root;
 static lv_obj_t* g_answer;                 // label of the last turn's answer
 static lv_obj_t* g_status;                 // label of the "Merle réfléchit…" line
 static lv_obj_t* g_page;                   // the reader
+static lv_obj_t* g_input;                  // the question field
+static std::string g_shown_area;           // the province the header announces, the only one sent
 static lv_timer_t* g_timer;
 static bool g_dirty;
 static int g_qr = -1;                      // source shown as a QR code, -2 = the site, -1 = none
@@ -72,7 +74,8 @@ static void on_done(const net::Response& r, void* ctx) {
 
 static bool ask(const std::string& question) {
   if (net::state() != net::State::Online) { ui::toast("Pas de Wi-Fi : Merle a besoin d’Internet", ui::Toast::Warn); return false; }
-  std::string body = request_body(question, g_turns, g_relay, area());
+  // a repeater or my province, as the header says
+  std::string body = request_body(question, g_turns, g_relay, g_relay.empty() ? g_shown_area : "");
   char u[128];
   snprintf(u, sizeof u, "%s/api/v1/ask", net::api_base());
   if (!net::stream(u, body, on_data, on_done, (void*)(uintptr_t)++g_gen)) {
@@ -122,11 +125,16 @@ static bool send_cb(const char* s, void*) {
   if (net::state() != net::State::Online) { ask(s); return false; }   // ask() says why; keep what was typed
   // the Enter still held must not click « Arrêter », which the next screen focuses
   if (lv_indev_t* in = lv_indev_active()) lv_indev_wait_release(in);
-  lv_async_call([](void* p) { std::string* q = (std::string*)p; ask(*q); delete q; }, new std::string(s));   // ask() rebuilds the composer
+  lv_async_call([](void* p) {   // ask() rebuilds the composer
+    std::string* q = (std::string*)p;
+    // refused (the last answer is still winding down): the question goes back in the field
+    if (!ask(*q) && g_input) lv_textarea_set_text(g_input, q->c_str());
+    delete q;
+  }, new std::string(s));
   return true;
 }
 
-enum { M_RETRY, M_RELAY, M_HUMAN, M_CONTEXT, M_CLEAR, M_SOURCE };   // M_SOURCE + n
+enum { M_RETRY, M_HUMAN, M_CONTEXT, M_CLEAR, M_SOURCE, M_RELAY = 32 };   // M_SOURCE + n, M_RELAY + n: source n
 static int g_menu[12];
 static std::string g_menu_label[12];
 
@@ -137,15 +145,14 @@ static void menu_picked(int i, void*) {
   if (what == M_CLEAR) { stop(); g_turns.clear(); g_relay.clear(); }
   else if (what == M_CONTEXT) { g_no_context = true; g_relay.clear(); ui::toast("Contexte retiré", ui::Toast::Ok); }
   else if (what == M_HUMAN) g_qr = -2;
-  else if (what == M_RELAY) {
-    // the card needs the whole key: the sources cite it
-    for (const Source& s : g_turns.back().sources)
-      for (const Action& a : g_turns.back().actions)
-        if (a.what == "relay" && s.href.rfind("#node=" + a.ref, 0) == 0 && s.href.size() == 6 + 64) {
-          std::string arg = "rep:" + s.href.substr(6);
-          ui::open("network", arg.c_str());
-          return;
-        }
+  else if (what >= M_RELAY) {
+    // the card needs the whole key: the source picked cites it
+    const std::vector<Source>& src = g_turns.back().sources;
+    if (what - M_RELAY < (int)src.size()) {
+      std::string arg = "rep:" + src[what - M_RELAY].href.substr(6);
+      ui::open("network", arg.c_str());
+    }
+    return;
   } else g_qr = what - M_SOURCE;
   render();
 }
@@ -164,8 +171,11 @@ static void more_cb(lv_event_t*) {
     const Turn& t = g_turns.back();
     if (t.state == Turn::Stopped || (t.state == Turn::Error && can_retry(t.code))) add(M_RETRY, LV_SYMBOL_REFRESH, "Réessayer");
     for (const Action& a : t.actions)
-      for (const Source& s : t.sources)
-        if (a.what == "relay" && s.href.rfind("#node=" + a.ref, 0) == 0) add(M_RELAY, ui::icon::SIGNAL, "Fiche de " + source_label(s));
+      for (size_t i = 0; i < t.sources.size(); i++) {
+        const Source& s = t.sources[i];
+        if (a.what == "relay" && s.href.size() == 6 + 64 && s.href.rfind("#node=" + a.ref, 0) == 0)
+          add(M_RELAY + (int)i, ui::icon::SIGNAL, "Fiche de " + source_label(s));
+      }
     for (size_t i = 0; i < t.sources.size(); i++)
       if (!source_url(net::api_base(), t.sources[i].href).empty()) add(M_SOURCE + (int)i, ui::icon::QR, source_label(t.sources[i]));
     if (t.handoff) add(M_HUMAN, ui::icon::QUESTION, "Écrire à une personne");
@@ -247,6 +257,7 @@ static void build_chat(lv_obj_t* root) {
   }
   lv_obj_t* ta = ui::composer(root, "Votre question", 2, MAX_QUESTION, send_cb, nullptr);
   ui::icon_button(lv_obj_get_parent(ta), ui::icon::MORE_V, more_cb, nullptr);
+  g_input = ta;
   lv_group_focus_obj(ta);
 }
 
@@ -271,12 +282,13 @@ static void render() {
   if (!g_root) return;
   lv_group_remove_all_objs(ui::group());
   lv_obj_clean(g_root);
-  g_answer = g_status = g_page = nullptr;
+  g_answer = g_status = g_page = g_input = nullptr;
   g_dirty = false;
   // the header says what goes with the question
   std::string about = "assistant IA";
+  g_shown_area = area();
   if (!g_relay.empty()) about = "IA · " + g_relay_name;
-  else if (!area().empty()) about = std::string("IA · ") + netdata::area_name(area().c_str());
+  else if (!g_shown_area.empty()) about = std::string("IA · ") + netdata::area_name(g_shown_area.c_str());
   about.push_back(0);
   netdata::cut_utf8(&about[0], 30);
   ui::header(g_root, "Merle", about.c_str());
@@ -310,7 +322,6 @@ static void create(lv_obj_t* root) {
   const char* arg = ui::open_arg();   // "relay:<64 hex>" from a repeater card
   if (!strncmp(arg, "relay:", 6) && netdata::key_id(arg + 6)) {
     g_relay = arg + 6;
-    g_no_context = false;
     const char* name = name_of(netdata::key_id(arg + 6));
     g_relay_name = name ? name : "ce répéteur";
     if (!g_turns.empty() && !g_turns.back().running()) g_turns.clear();   // a new subject
@@ -320,7 +331,7 @@ static void create(lv_obj_t* root) {
 }
 
 static void destroy() {
-  g_root = g_answer = g_status = g_page = nullptr;
+  g_root = g_answer = g_status = g_page = g_input = nullptr;
   if (g_timer) { lv_timer_delete(g_timer); g_timer = nullptr; }
 }
 
