@@ -18,10 +18,8 @@ static int64_t g_used = -1;   // cached: FAT free-space scans can take a while o
 // SD.cardType() is cached at mount, so a pulled card still looks present: read a sector to know. Called
 // after any failed access (a missing file costs one 512-byte read) and now and then from begin().
 static bool alive() {
-  static uint8_t sector[512];
-  static uint32_t at;
-  at = millis();
-  if (SD.readRAW(sector, 0)) return true;
+  static uint8_t* sector = (uint8_t*)malloc(512);   // PSRAM
+  if (!sector || SD.readRAW(sector, 0)) return true;
   SD.end();   // the next begin() mounts again
   g_mounted = false;
   return false;
