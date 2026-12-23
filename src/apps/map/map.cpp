@@ -336,7 +336,8 @@ Hit hit_test(int x, int y, int radius) {
     for (int i = 0; i < g_np_contact; i++) consider(S_CONTACT, i, to_screen(g_pcontact[i], radius, sx, sy), sx, sy);
   if (g_layers & L_NETWORK)
     for (int i = 0; i < g_np_node; i++) consider(S_NODE, i, to_screen(g_pnode[i], radius, sx, sy), sx, sy);
-  if (g_has_pin) consider(S_PIN, 0, to_screen(g_pin_lat, g_pin_lon, radius, sx, sy), sx, sy);
+  // a pin dropped on a marker ("Voir sur la carte") must not hide it: the marker wins
+  if (g_has_pin && best.kind == S_NONE) consider(S_PIN, 0, to_screen(g_pin_lat, g_pin_lon, radius, sx, sy), sx, sy);
   return best;
 }
 
